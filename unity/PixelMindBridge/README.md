@@ -6,7 +6,9 @@ localhost (8790) and answers one-line commands with JSON: `ui`, `state`, `board`
 
 Verified on 2026-12-19 in Gem-Match3 (Unity 6000.0.32f1, macOS standalone build, Mono): `ui`, `state`,
 `board`, `shot`, `logs`, `tap` (uGUI events) and `swipe` through `IPixelMindSwipe`. The PixelMind agent played
-80 steps there (menus, level start, solver moves, specials).
+80 steps there (menus, level start, solver moves, specials). On the same day `ping` reported a 12 s hang of the
+main thread as `stalled_ms`, `state` gave the coins, hearts and stars from `SaveManager._userData`, and `logs`
+named the game's own stack frame for six different exceptions.
 
 ## Add it to a game (one line)
 

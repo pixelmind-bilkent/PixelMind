@@ -3,10 +3,12 @@
 // The game opens a TCP port on localhost (8790, or PIXELMIND_BRIDGE_PORT). The agent sends one command per line
 // and gets one JSON object per line back:
 //
-//   ping                  frame counter, answered even when the main thread hangs (freeze detection)
+//   ping                  frame counter and `stalled_ms`, the longest time the main thread stood still since the
+//                         last ping. Answered even while the main thread hangs (freeze detection)
 //   info                  screen size, product name, which input path is used
 //   ui                    every visible button and text: label, screen box, interactable, covered or not
-//   state                 numbers, flags and short strings of the game's own components, read by reflection
+//   state                 numbers, flags and short strings of the game's own components, read by reflection.
+//                         A save object held by a component is opened one level (SaveManager._userData.coinAmount)
 //   board                 the tile board, if a component implements IPixelMindBoard
 //   tap X Y               a tap at a screen point (top-left origin): uGUI pointer events by default, a fake finger
 //                         through the Input System with PIXELMIND_INPUT=input_system (experimental)
@@ -15,7 +17,8 @@
 //   tap_path PATH         tap the centre of an element from `ui`, refused if something covers it
 //   back                  the Escape / Android Back key
 //   call Type.Method      call a method by name (reflection); for setup and debugging, not for playing
-//   logs                  errors and exceptions since the last call ("CRASH: ..." for unhandled exceptions)
+//   logs                  errors and exceptions since the last call ("CRASH: ..." for unhandled exceptions,
+//                         with the first stack frame that is in the game's own code)
 //   shot                  the current frame as a base64 JPEG
 //   restart               reload the first scene
 //
