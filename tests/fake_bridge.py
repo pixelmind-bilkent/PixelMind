@@ -1,7 +1,8 @@
 """A stand-in for a Unity game with the PixelMind Bridge: speaks the same line protocol over TCP.
 
 Screens: home (Play, Shop, Settings), shop (BUY GEM, Back), level (6x6 match-3 board, Back).
-Bugs: free_purchase (BUY GEM costs nothing), settings_exception (Settings throws an exception).
+Bugs: free_purchase (BUY GEM costs nothing), settings_exception (Settings throws an exception),
+freeze_shop (opening the shop hangs the main thread: only `ping` and `logs` still answer, as in the real Bridge).
 """
 
 from __future__ import annotations
@@ -27,6 +28,9 @@ class Game:
         self.coins, self.gems, self.moves, self.score = 100, 0, 15, 0
         self.logs: list[str] = []
         self.taps: list[tuple] = []
+        self.frame = 0  # frames drawn so far: stops while the main thread hangs
+        self.frozen = False
+        self.restarts = 0
         self.swaps = 0
         self.board = [[self.rng.choice(KINDS) for _ in range(6)] for _ in range(6)]
         self._settle()
@@ -56,8 +60,16 @@ class Game:
     # ---- commands ------------------------------------------------------------------------------------------
     def handle(self, line: str) -> dict:
         cmd, _, arg = line.partition(" ")
+        if not self.frozen:
+            self.frame += 1
         if cmd == "ping":
-            return {"ok": True, "frame": 1, "scene": "Main"}
+            return {"ok": True, "frame": self.frame, "scene": "Main"}
+        if cmd == "restart":  # stands for killing and starting the game again
+            self.screen, self.frozen, self.frame = "home", False, 0
+            self.restarts += 1
+            return {"ok": True}
+        if self.frozen and cmd != "logs":
+            return {"ok": False, "code": "frozen", "error": "the game's main thread did not answer in 5 s (frozen)"}
         if cmd == "ui":
             els = [{"path": p, "kind": "button", "label": lb, "box": list(b), "interactable": True, "covered_by": None}
                    for p, lb, b in self.buttons()]
@@ -105,9 +117,6 @@ class Game:
                         cv2.rectangle(img, (x - 25, y - 25), (x + 25, y + 25), (shade, 200, 255 - shade), -1)
             _, jpg = cv2.imencode(".jpg", img)
             return {"ok": True, "width": W, "height": H, "jpg": base64.b64encode(jpg.tobytes()).decode()}
-        if cmd == "restart":
-            self.screen = "home"
-            return {"ok": True}
         return {"ok": False, "code": "error", "error": f"unknown command {cmd}"}
 
     def press(self, label):
@@ -115,6 +124,7 @@ class Game:
             self.screen, self.moves = "level", 15
         elif label == "Shop":
             self.screen = "shop"
+            self.frozen = "freeze_shop" in self.bugs
         elif label == "Settings":
             if "settings_exception" in self.bugs:
                 self.logs.append("CRASH: unhandled exception: NullReferenceException | SettingsMenu.Open()")

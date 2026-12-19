@@ -104,6 +104,44 @@ def test_freeze_needs_dead_inputs_and_time():
     assert o.observe(make_obs(make_state(change=0.3), action=tap, now=20)) == []
 
 
+def test_freeze_counts_changed_words_as_a_response():
+    """A purchase changes a few digits and almost no pixels. It is still a response (false alarm on 19 Dec)."""
+    o = FreezeOracle(OracleConfig(freeze_seconds=5, freeze_min_inputs=3))
+    buy = Action("tap", target="e0", x=1, y=1, label="BUY GEM")
+    g = ScreenGraph()
+    g.record("s1", buy, "s1", changed=True)
+    out, prev = [], make_state(counters={"coins": 140}, change=0.0)
+    for t in range(1, 12):  # every tap takes 30 coins: the screen barely changes, the counter does
+        state = make_state(counters={"coins": 140 - 30 * t}, change=0.0)
+        out += o.observe(make_obs(state, action=buy, prev=prev, now=t, graph=g))
+        prev = state
+    assert out == []
+    for t in range(12, 20):  # now the same tap does nothing at all
+        out += o.observe(make_obs(prev, action=buy, prev=prev, now=t, graph=g))
+    assert [f.oracle for f in out] == ["freeze"]
+
+
+def test_freeze_from_the_frame_counter():
+    o = FreezeOracle(OracleConfig(freeze_seconds=5, freeze_min_inputs=3))
+    tap = Action("tap", target="e0", x=1, y=1, label="SPIN")
+    static = make_state(change=0.0)
+
+    def see(counter, now, action=tap):
+        obs = make_obs(static, action=action, now=now)
+        obs.frame_counter = counter
+        return o.observe(obs)
+
+    # the picture does not change for a long time, but the game keeps drawing frames: not a freeze
+    assert [see(100 + 60 * t, t) for t in range(20)] == [[]] * 20
+    assert see(1300, 20) == []  # first time this number is seen
+    assert see(1300, 22) == [] and see(1300, 24) == []  # two inputs, 4 s: too early
+    assert see(1300, 30, action=Action("wait")) == []  # waiting is not an input
+    found = see(1300, 31)
+    assert len(found) == 1 and "frame counter stays at 1300" in found[0].detail
+    assert see(1300, 40) == []  # reported once
+    assert see(3, 41) == [] and see(3, 42) == []  # the game was restarted and counts from zero again
+
+
 def test_soft_lock_and_rendering():
     cfg = OracleConfig(soft_lock_steps=5, blank_steps=2)
     sl = SoftLockOracle(cfg)

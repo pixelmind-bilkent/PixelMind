@@ -42,6 +42,10 @@ class Device(ABC):
         """Clock used by time-based oracles. The fake device overrides it with a virtual clock."""
         return time.monotonic()
 
+    def frame_counter(self) -> int | None:
+        """Frames the game has drawn so far, if the device can ask the game (Unity Bridge). None = unknown."""
+        return None
+
     def in_app(self) -> bool:
         """Is the game the app in front? (an ad or store page may have opened on top of it)"""
         return True
