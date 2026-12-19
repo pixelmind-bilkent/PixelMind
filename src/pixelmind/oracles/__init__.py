@@ -11,6 +11,7 @@ from abc import ABC, abstractmethod
 from collections import deque
 from dataclasses import dataclass, field
 
+import cv2
 import numpy as np
 
 from ..config import Invariant, OracleConfig
@@ -138,6 +139,27 @@ class SoftLockOracle(Oracle):
         return [f]
 
 
+def magenta_blocks(frame: np.ndarray, min_area: float, min_side: int = 12, min_fill: float = 0.85) -> list[tuple]:
+    """Solid magenta rectangles in the frame, as (x, y, w, h) boxes, largest first.
+
+    Unity draws a missing material or shader as a flat #FF00FF quad, so a missing texture is a solid block.
+    Pink art (gem highlights, particles) also has pure magenta pixels, but as thin or scattered shapes. Counting
+    pixels reported those as bugs (0.5% of the screen in Gem-Match3), so we look at the shape of each region.
+    """
+    r, g, b = frame[..., 0], frame[..., 1], frame[..., 2]
+    # G < 25 and not < 16: the Bridge sends JPEG frames, which lift the green channel a little at block edges
+    mask = ((r > 240) & (g < 25) & (b > 240)).astype(np.uint8)
+    if not mask.any():
+        return []
+    count, _, stats, _ = cv2.connectedComponentsWithStats(mask, connectivity=8)
+    need = min_area * mask.size
+    out = []
+    for x, y, w, h, area in stats[1:count]:  # row 0 is the background
+        if area >= need and w >= min_side and h >= min_side and area / (w * h) >= min_fill:
+            out.append((int(area), (int(x), int(y), int(w), int(h))))
+    return [box for _, box in sorted(out, reverse=True)]
+
+
 class RenderingOracle(Oracle):
     """Missing textures (Unity draws broken shaders/materials magenta) and blank screens (FR-15)."""
 
@@ -150,11 +172,12 @@ class RenderingOracle(Oracle):
     def observe(self, obs: Observation) -> list[Finding]:
         f = obs.frame
         out = []
-        r, g, b = f[..., 0].astype(int), f[..., 1].astype(int), f[..., 2].astype(int)
-        magenta = float(((r > 240) & (g < 25) & (b > 240)).mean())  # Unity's error shader is exactly #FF00FF
-        if magenta >= self.cfg.magenta_ratio:
+        blocks = magenta_blocks(f, self.cfg.magenta_min_area)
+        if blocks:
+            x, y, w, h = blocks[0]
+            more = f" and {len(blocks) - 1} more" if len(blocks) > 1 else ""
             out.append(self._finding(obs, "major", "Missing texture (magenta placeholder)",
-                                     f"{magenta:.1%} of the screen is pure magenta"))
+                                     f"Solid magenta block of {w}x{h} px at ({x}, {y}){more}"))
         if obs.app_running and f.std() < 3:
             self.blank_run += 1
             if self.blank_run == self.cfg.blank_steps:
