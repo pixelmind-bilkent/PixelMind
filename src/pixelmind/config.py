@@ -104,6 +104,11 @@ class Profile(BaseModel):
     # Extra regexes on element text that are never tapped (nor the button around them). On real devices they
     # are added to REAL_MONEY, so a profile can only make the agent more careful, never less.
     avoid: list[str] | None = None
+    # Unity Bridge: which of the game's own values become counters, as counter name -> reflected member, e.g.
+    # {moves_left: "LevelManager._moveCount"}. The Bridge reports every field that looks like state, which is
+    # noisy (timers, indexes). With this list only the named values are counters, under the names the
+    # invariants use. Empty = every numeric value the Bridge reports, named after its member.
+    state_counters: dict[str, str] = Field(default_factory=dict)
     modes: list[Literal["smoke", "exploratory", "boundary"]] = Field(default_factory=lambda: ["exploratory"])
     goals: list[str] = Field(default_factory=list)  # smoke mode: screen texts that must be reached
     device: DeviceConfig = Field(default_factory=DeviceConfig)

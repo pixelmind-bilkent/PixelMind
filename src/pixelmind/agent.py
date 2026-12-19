@@ -52,7 +52,8 @@ class Agent:
         if perception is None and profile.device.type == "unity":
             from .perception.bridge import BridgePerception
 
-            perception = BridgePerception(self.device)  # the game reports its screen: no OCR models loaded
+            # the game reports its screen: no OCR models loaded
+            perception = BridgePerception(self.device, profile.state_counters)
         self.perception = perception or Perception()
         self.decider = decider or make_decider(profile.decision)
         self.oracles = oracles if oracles is not None else make_oracles(profile.oracles, profile.invariants)

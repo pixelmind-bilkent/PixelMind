@@ -20,6 +20,14 @@ avoid:
   - "Play On"               # No Moves Left panel: 900 coins for 5 more moves
 explore_first: 12           # after each level, look around the menus for 12 steps before the next one
 
+# The game's own values that become counters (reports and invariants use these names).
+state_counters:
+  moves_left: LevelManager._moveCount       # seen in the Bridge state on 19 Dec (30 -> 29 after a swap)
+  # Coins, hearts and stars live in SaveManager._userData, an object the Bridge does not open yet (T1.8, C# part):
+  coins: SaveManager._userData.coinAmount
+  hearts: SaveManager._userData.heartAmount
+  stars: SaveManager._userData.starAmount
+
 device:
   type: unity
   bridge_port: 8790

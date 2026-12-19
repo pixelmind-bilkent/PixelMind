@@ -11,7 +11,7 @@ from fake_bridge import FakeBridge
 from pixelmind.agent import Agent
 from pixelmind.config import Invariant, Profile
 from pixelmind.device.unity import UnityBridgeDevice
-from pixelmind.perception.bridge import BridgePerception, counter_name
+from pixelmind.perception.bridge import BridgePerception, counter_name, state_counters
 
 
 @pytest.fixture
@@ -129,3 +129,20 @@ def test_out_of_moves_declines_the_coin_offer_and_plays_again(tmp_path):
         assert b.game.levels_started >= 3  # lost, declined twice, played again, at least twice
     finally:
         b.close()
+
+
+def test_profile_names_the_counters_it_wants(bridge):
+    """T1.8: the Bridge reports every field that looks like state. A profile picks the ones that are counters."""
+    values = {"LevelManager._moveCount": 29, "LevelManager._moveUpTime": 0.4, "InGameUIManager._moveCount": 29,
+              "SaveManager._userData.coinAmount": 14100, "AudioManager.isMuted": False, "LevelGrid.Name": "grid"}
+    assert state_counters(values, {}) == {"move_count": 29.0, "move_up_time": 0.4, "coin_amount": 14100.0}
+    wanted = {"moves_left": "LevelManager._moveCount", "coins": "_userData.coinAmount",
+              "hearts": "SaveManager._userData.heartAmount"}
+    # a full key or the end of one; a value the game does not report is left out, not guessed
+    assert state_counters(values, wanted) == {"moves_left": 29.0, "coins": 14100.0}
+    values["SaveManager._userData.heartAmount"] = 5
+    assert state_counters(values, wanted) == {"moves_left": 29.0, "coins": 14100.0, "hearts": 5.0}
+
+    dev = UnityBridgeDevice(port=bridge.port)
+    state = BridgePerception(dev, {"wallet": "Wallet.m_Coins"}).describe(dev.screenshot(), 0, None)
+    assert state.counters == {"coins": 100.0, "wallet": 100.0}  # "Coins: 100" on screen, plus the named value

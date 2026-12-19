@@ -4,7 +4,8 @@ Produces the same ScreenState as the OCR pipeline, so the decision layers, guard
 - elements = the buttons the Bridge reports (label, exact box), minus covered and disabled ones;
 - texts    = every visible text;
 - counters = numbers parsed from texts, overridden by the game's real values read by reflection
-             (`Wallet.coins` -> `coins`), so the invariant oracle checks the truth, not an OCR reading;
+             (`Wallet.coins` -> `coins`), so the invariant oracle checks the truth, not an OCR reading.
+             A profile can name the values it wants (`state_counters`), then only those are taken;
 - signature = the open screens and the words on them, without digits.
 The raw Bridge reply is kept on the state as `state.bridge` for game plugins (the board, moves left).
 """
@@ -28,9 +29,34 @@ def counter_name(key: str) -> str:
     return member
 
 
+def _number(value) -> float | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    return float(value)
+
+
+def state_counters(values: dict, wanted: dict[str, str]) -> dict[str, float]:
+    """Counters from the Bridge `state` reply. `wanted` maps a counter name to a reflected member; a member
+    also matches the end of a longer key, so "UserData.coinAmount" finds "SaveManager._userData.coinAmount"."""
+    out = {}
+    if not wanted:
+        for key, value in values.items():
+            number = _number(value)
+            if number is not None:
+                out[counter_name(key)] = number
+        return out
+    for name, member in wanted.items():
+        key = member if member in values else next((k for k in values if k.endswith("." + member)), None)
+        number = _number(values.get(key)) if key else None
+        if number is not None:
+            out[name] = number
+    return out
+
+
 class BridgePerception:
-    def __init__(self, device):
+    def __init__(self, device, counters: dict[str, str] | None = None):
         self.device = device
+        self.wanted = counters or {}
 
     def describe(self, rgb: np.ndarray, step: int, previous: np.ndarray | None) -> ScreenState:
         snap = self.device.observe()
@@ -47,10 +73,7 @@ class BridgePerception:
             elements.append(Element(f"e{len(elements)}", "text", e["label"], box, 1.0))
         texts = list(dict.fromkeys(ui.get("texts", [])))  # unique, in screen order
         counters = parse_counters(texts)
-        for key, value in snap.get("state", {}).get("values", {}).items():
-            if isinstance(value, bool) or not isinstance(value, (int, float)):
-                continue
-            counters[counter_name(key)] = float(value)
+        counters.update(state_counters(snap.get("state", {}).get("values", {}), self.wanted))
         words = sorted({re.sub(r"\d+", "#", t.lower()) for t in texts if len(t) > 1})
         basis = "|".join(ui.get("screens", [])) + "||" + "|".join(words)
         state = ScreenState(
