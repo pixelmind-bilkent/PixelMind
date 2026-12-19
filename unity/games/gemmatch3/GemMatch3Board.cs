@@ -11,6 +11,7 @@ public class GemMatch3Board : MonoBehaviour, IPixelMindBoard, IPixelMindSwipe
 {
     static readonly FieldInfo BoardField = typeof(BoardManager).GetField("_board", BindingFlags.Instance | BindingFlags.NonPublic);
     static readonly FieldInfo MovesField = typeof(LevelManager).GetField("_moveCount", BindingFlags.Instance | BindingFlags.NonPublic);
+    static readonly FieldInfo CompletedField = typeof(LevelManager).GetField("isLevelCompleted", BindingFlags.Instance | BindingFlags.NonPublic);
 
     BoardManager manager;
 
@@ -59,7 +60,9 @@ public class GemMatch3Board : MonoBehaviour, IPixelMindBoard, IPixelMindSwipe
         return cam.WorldToScreenPoint(world);
     }
 
-    public bool AcceptsInput => Board != null && LevelManager.Instance != null && !LevelManager.Instance.DoesBoardHasThingsToDo;
+    // After the level is won the Level Completed panel covers the board: a finger cannot reach the tiles any more.
+    public bool AcceptsInput => Board != null && LevelManager.Instance != null && !LevelManager.Instance.DoesBoardHasThingsToDo
+                                && !(CompletedField != null && (bool)CompletedField.GetValue(LevelManager.Instance));
 
     public int MovesLeft => LevelManager.Instance != null && MovesField != null ? (int)MovesField.GetValue(LevelManager.Instance) : -1;
 

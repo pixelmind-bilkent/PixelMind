@@ -9,7 +9,8 @@ Changes (each is idempotent, so the script can run twice):
   2. Two scripts call editor-only APIs outside #if UNITY_EDITOR, which blocks a player build: guard them.
   3. Levels come from a private S3 bucket (Access Denied since 2025): without a level file the game now plays
      levels from its own RandomLevelGenerator instead of greying out the level button.
-  4. Copy our board adapter (GemMatch3Board.cs) into Assets/PixelMindAdapter.
+  4. Copy our board adapter (GemMatch3Board.cs) and our injected bugs (PixelMindBugs.cs) into
+     Assets/PixelMindAdapter. The bugs do nothing unless the environment variable PIXELMIND_BUGS names them.
 
 Usage: python patch_game.py <path to the Gem-Match3 clone> <path to PixelMind/unity/PixelMindBridge>
 """
@@ -104,7 +105,8 @@ def main() -> None:
     patch_scripts(game)
     adapter = game / "Assets" / "PixelMindAdapter"
     adapter.mkdir(exist_ok=True)
-    shutil.copy(Path(__file__).with_name("GemMatch3Board.cs"), adapter / "GemMatch3Board.cs")
+    for ours in ("GemMatch3Board.cs", "PixelMindBugs.cs"):  # the bugs sleep unless PIXELMIND_BUGS names them
+        shutil.copy(Path(__file__).with_name(ours), adapter / ours)
     print(f"patched {game}")
 
 

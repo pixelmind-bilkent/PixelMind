@@ -75,6 +75,8 @@ namespace PixelMind.Bridge
         Thread server;
         volatile bool running;
         volatile int frame;
+        long lastUpdateTicks;   // stopwatch time when the main thread last ran Update
+        long longestGapTicks;   // the longest time between two Updates since the last ping
         volatile string scene = "";
         readonly Dictionary<string, Rect> lastUi = new Dictionary<string, Rect>(); // path -> top-left screen rect
 
@@ -116,6 +118,10 @@ namespace PixelMind.Bridge
 
         void Update()
         {
+            var now = System.Diagnostics.Stopwatch.GetTimestamp();
+            var last = Interlocked.Exchange(ref lastUpdateTicks, now);
+            if (last != 0 && now - last > Interlocked.Read(ref longestGapTicks))
+                Interlocked.Exchange(ref longestGapTicks, now - last);
             frame = Time.frameCount;
             scene = SceneManager.GetActiveScene().name;
             while (jobs.TryDequeue(out var job))
@@ -197,7 +203,8 @@ namespace PixelMind.Bridge
         string Answer(string cmd, string arg)
         {
             if (cmd == "ping")
-                return "{\"ok\":true,\"frame\":" + frame + ",\"scene\":" + Json.Str(scene) + "}";
+                return "{\"ok\":true,\"frame\":" + frame + ",\"stalled_ms\":" + StalledMilliseconds() +
+                       ",\"scene\":" + Json.Str(scene) + "}";
             if (cmd == "logs")
             {
                 var lines = new List<string>();
@@ -420,6 +427,18 @@ namespace PixelMind.Bridge
                     foreach (var f in t.GetFields(flags))
                     {
                         if (f.Name.Contains("<")) continue; // compiler-made backing fields: the property is listed instead
+                        if (IsDataObject(f.FieldType))
+                        {
+                            // Games keep the wallet in a plain save object (SaveManager._userData.coinAmount):
+                            // open it one level deep, public fields only.
+                            object data;
+                            try { data = f.GetValue(mb); }
+                            catch (Exception) { continue; }
+                            if (data == null) continue;
+                            foreach (var inner in f.FieldType.GetFields(BindingFlags.Instance | BindingFlags.Public))
+                                Add(parts, type.Name + "." + f.Name + "." + inner.Name, () => inner.GetValue(data));
+                            continue;
+                        }
                         if (!f.IsPublic && f.GetCustomAttribute<SerializeField>() == null && !LooksLikeState(f.Name)) continue;
                         Add(parts, type.Name + "." + f.Name, () => f.GetValue(mb));
                     }
@@ -432,6 +451,15 @@ namespace PixelMind.Bridge
                 if (parts.Count > 600) break;
             }
             return "{\"ok\":true,\"values\":{" + string.Join(",", parts) + "}}";
+        }
+
+        // A [Serializable] class or struct of the game itself: save data, not a component, a list or an engine type.
+        static bool IsDataObject(Type t)
+        {
+            if (t.IsPrimitive || t.IsEnum || t.IsArray || t.IsGenericType || t == typeof(string)) return false;
+            if (typeof(UnityEngine.Object).IsAssignableFrom(t) || !t.IsSerializable) return false;
+            var ns = t.Namespace ?? "";
+            return !EngineNamespaces.Any(x => ns.StartsWith(x));
         }
 
         static bool LooksLikeState(string name)
@@ -811,11 +839,25 @@ namespace PixelMind.Bridge
                       .Select(s => float.Parse(s, CultureInfo.InvariantCulture)).ToArray();
         }
 
+        // The longest time the main thread did not run since the last ping, in milliseconds. A stall that is
+        // still going on counts up to now. `ping` is answered from the socket thread, so a hung game still tells.
+        long StalledMilliseconds()
+        {
+            var last = Interlocked.Read(ref lastUpdateTicks);
+            var current = last == 0 ? 0 : System.Diagnostics.Stopwatch.GetTimestamp() - last;
+            var longest = Math.Max(Interlocked.Exchange(ref longestGapTicks, 0), current);
+            return longest * 1000 / System.Diagnostics.Stopwatch.Frequency;
+        }
+
+        // The stack frame to show: the first one in the game's own code. An exception thrown from inside the
+        // engine (a destroyed object) starts with engine frames that say nothing about the game.
         static string FirstLine(string s)
         {
             if (string.IsNullOrEmpty(s)) return "";
-            var i = s.IndexOf('\n');
-            return i < 0 ? s : s.Substring(0, i);
+            var lines = s.Split('\n');
+            foreach (var line in lines)
+                if (line.Length > 0 && !line.StartsWith("UnityEngine.") && !line.StartsWith("System.")) return line;
+            return lines[0];
         }
 
         static string Error(string message, string code = "error")
