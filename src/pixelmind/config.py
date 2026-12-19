@@ -89,6 +89,10 @@ class Profile(BaseModel):
     # After this many steps outside a level without pressing a 'prefer' button, reopen the game: it starts
     # on the home screen with the next level's button. Never done inside a level. None = keep exploring.
     wander_limit: int | None = None
+    # After a level ends (and at the start of a run), leave this many steps to the decision layers before a
+    # 'prefer' button is pressed again. Without it the agent goes from level to level and the menus, where
+    # many bugs live (settings, shop, events), are hardly visited. 0 = press 'prefer' buttons at once.
+    explore_first: int = 0
     # Out of moves with a "continue for coins" offer: decline it (never pay) by tapping the dialog's close
     # button, which loses the level and one life like any player who gives up. give_up_tap is the close
     # button's position as a fraction of the screen (x, y). Without it, list the texts in stop_on instead.
