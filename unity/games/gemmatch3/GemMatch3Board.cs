@@ -13,7 +13,12 @@ public class GemMatch3Board : MonoBehaviour, IPixelMindBoard, IPixelMindSwipe
     static readonly FieldInfo MovesField = typeof(LevelManager).GetField("_moveCount", BindingFlags.Instance | BindingFlags.NonPublic);
     static readonly FieldInfo CompletedField = typeof(LevelManager).GetField("isLevelCompleted", BindingFlags.Instance | BindingFlags.NonPublic);
 
+    // The game's InputManager drops every drag while this flag is set (level intro, boosters being placed,
+    // a booster animation). Our swipe goes past the InputManager, so the adapter has to ask for the flag itself.
+    static readonly FieldInfo LockedField = typeof(InputManager).GetField("_isBoardLocked", BindingFlags.Instance | BindingFlags.NonPublic);
+
     BoardManager manager;
+    InputManager input;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
     static void Install()
@@ -62,7 +67,17 @@ public class GemMatch3Board : MonoBehaviour, IPixelMindBoard, IPixelMindSwipe
 
     // After the level is won the Level Completed panel covers the board: a finger cannot reach the tiles any more.
     public bool AcceptsInput => Board != null && LevelManager.Instance != null && !LevelManager.Instance.DoesBoardHasThingsToDo
-                                && !(CompletedField != null && (bool)CompletedField.GetValue(LevelManager.Instance));
+                                && !(CompletedField != null && (bool)CompletedField.GetValue(LevelManager.Instance))
+                                && !BoardLocked;
+
+    bool BoardLocked
+    {
+        get
+        {
+            if (input == null) input = FindFirstObjectByType<InputManager>();
+            return input != null && LockedField != null && (bool)LockedField.GetValue(input);
+        }
+    }
 
     public int MovesLeft => LevelManager.Instance != null && MovesField != null ? (int)MovesField.GetValue(LevelManager.Instance) : -1;
 
