@@ -112,8 +112,8 @@ def generate_offline(summary: CodeSummary, n: int = 10, level_path: list[str] | 
     movers = [c for c in summary.counters if MOVE_COUNTER.match(re.sub(r"^(m_|_+)", "", c.rsplit(".", 1)[-1]))]
     movers.sort(key=lambda c: ("Manager" not in c.split(".")[0], c))  # the game's own logic before UI mirrors
     for c in movers[:max_swaps]:
-        # a swap must use exactly one move: catches "move not counted" and double counting
-        cases.append({"id": f"swap-uses-move-{_slug(c)}", "title": f"A board swap uses one move ({c})",
+        # a swap must use a move: catches "move not counted" (decreases does not check by how much)
+        cases.append({"id": f"swap-uses-move-{_slug(c)}", "title": f"A board swap uses a move ({c})",
                       "source": c,
                       "steps": [*to_level, {"action": "wait", "arg": 2}, {"action": "swipe_board", "arg": "auto"},
                                 {"action": "wait", "arg": 2}],
@@ -123,9 +123,12 @@ def generate_offline(summary: CodeSummary, n: int = 10, level_path: list[str] | 
         if len(cases) >= n:
             break
         label = b["label"]
-        if UNSAFE_LABEL.search(label) or label.lower() in seen or not _words(label):  # "Button" says nothing
+        # Same meaningful words = same button on screen: "Settings Closer" would press "Settings Button" again
+        # and pass without testing the close button. "Button" alone says nothing.
+        words = frozenset(_words(label))
+        if UNSAFE_LABEL.search(label) or not words or words in seen:
             continue
-        seen.add(label.lower())
+        seen.add(words)
         cases.append({"id": f"open-{_slug(label)}", "title": f"Pressing '{label}' does not crash the game",
                       "source": f"{b['class']}.{b['field']} -> {b['handler'] or '?'}",
                       "steps": [{"action": "tap_label", "arg": label}, {"action": "wait", "arg": 1},

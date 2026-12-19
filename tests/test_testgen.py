@@ -220,7 +220,8 @@ def test_offline_rules_pick_real_move_counters_and_skip_spending():
         ClassInfo("GeneratorItemAction", "a.cs", counters=["GeneratorItemAction._moveUpTime"]),
         ClassInfo("InGameUIManager", "b.cs", counters=["InGameUIManager._moveCount"]),
         ClassInfo("LevelData", "c.cs", counters=["LevelData.MovesLeft"]),
-        ClassInfo("Panel", "d.cs", buttons=["buyButton", "boosterButton", "button", "_settingsOpener"]),
+        ClassInfo("Panel", "d.cs", buttons=["buyButton", "boosterButton", "button", "_settingsOpener",
+                                            "_settingsCloser"]),
     ])
     cases = gen.generate_offline(summary, level_path=["Level 1", "Play"])
     swaps = [c for c in cases if c["id"].startswith("swap")]
