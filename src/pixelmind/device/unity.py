@@ -83,6 +83,12 @@ class UnityBridgeDevice(Device):
         except BridgeError:
             return None
 
+    def frame_counter(self) -> int | None:
+        """The Bridge answers `ping` from its own thread: the frame number stops when the main thread hangs."""
+        reply = self.ping()
+        frame = reply.get("frame") if reply else None
+        return int(frame) if isinstance(frame, (int, float)) else None
+
     # ---- what is on screen ----------------------------------------------------------------------------------
 
     def observe(self) -> dict:

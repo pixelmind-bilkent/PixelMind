@@ -33,6 +33,9 @@ class Observation:
     now: float
     graph: ScreenGraph
     recent_signatures: deque = field(default_factory=lambda: deque(maxlen=50))
+    # Frames the game has drawn so far, when the device can ask the game itself (Unity Bridge `ping`). The
+    # Bridge answers `ping` from its own thread, so the number stops while the game's main thread hangs.
+    frame_counter: int | None = None
 
 
 class Oracle(ABC):
@@ -72,6 +75,9 @@ class FreezeOracle(Oracle):
 
     A static screen alone is not a freeze (the player may just be thinking). We need inputs that
     got no response, over some time, and preferably an input that is *known* to work on this screen.
+
+    With the Unity Bridge we do not guess from pixels: the game reports how many frames it has drawn. If that
+    number stands still for `freeze_seconds` while inputs are sent, the main thread hangs.
     """
 
     name = "freeze"
@@ -81,9 +87,14 @@ class FreezeOracle(Oracle):
         self.static_since: float | None = None
         self.dead_inputs: list[Action] = []
         self.reported = False
+        self.counter: int | None = None  # last frame counter seen, and since when it has not moved
+        self.counter_since = 0.0
+        self.counter_inputs: list[Action] = []
 
     def observe(self, obs: Observation) -> list[Finding]:
-        if obs.state.change >= STATIC or not obs.app_running:
+        if obs.frame_counter is not None:
+            return self._from_frame_counter(obs)
+        if _responded(obs) or not obs.app_running:
             self.static_since, self.dead_inputs, self.reported = None, [], False
             return []
         if self.static_since is None:
@@ -104,6 +115,34 @@ class FreezeOracle(Oracle):
                                   f"Screen unchanged for {obs.now - self.static_since:.0f}s after "
                                   f"{len(self.dead_inputs)} inputs ({tried})")]
         return []
+
+    def _from_frame_counter(self, obs: Observation) -> list[Finding]:
+        # any change counts as alive: the counter starts again from zero when the game is restarted
+        if obs.frame_counter != self.counter or not obs.app_running:
+            self.counter, self.counter_since = obs.frame_counter, obs.now
+            self.counter_inputs, self.reported = [], False
+            return []
+        if obs.action is not None and obs.action.kind in ("tap", "swipe", "back"):
+            self.counter_inputs.append(obs.action)
+        stuck_for = obs.now - self.counter_since
+        if (self.reported or stuck_for < self.cfg.freeze_seconds
+                or len(self.counter_inputs) < self.cfg.freeze_min_inputs):
+            return []
+        self.reported = True
+        tried = "; ".join(x.describe() for x in self.counter_inputs[-5:])
+        return [self._finding(obs, "critical", "Interface freeze",
+                              f"The game drew no new frame for {stuck_for:.0f}s (frame counter stays at "
+                              f"{obs.frame_counter}) after {len(self.counter_inputs)} inputs ({tried})")]
+
+
+def _responded(obs: Observation) -> bool:
+    """Did the last input change the screen? A few new digits ("Coins: 140" -> "Coins: 110") move less than
+    0.2% of the pixels, so the words and counters are compared too. Without this a purchase looked like a dead
+    input and a working shop was reported as frozen."""
+    if obs.state.change >= STATIC:
+        return True
+    prev = obs.prev_state
+    return prev is not None and (prev.texts != obs.state.texts or prev.counters != obs.state.counters)
 
 
 class SoftLockOracle(Oracle):

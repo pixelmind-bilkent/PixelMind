@@ -73,3 +73,26 @@ def test_bridge_board_reads_specials_and_blockers():
     assert rb.board.specials == {(0, 1): "tnt"}
     assert (0, 2) in rb.board.blockers
     assert rb.pitch == 50
+
+
+def test_freeze_is_read_from_the_game_frame_counter(tmp_path):
+    """T1.4: with the Bridge a freeze is the game's frame counter standing still, not a guess from pixels."""
+    frozen = FakeBridge(bugs=["freeze_shop"])
+    try:
+        p = profile(tmp_path, frozen.port, steps=40)
+        p.oracles.freeze_seconds = 0.05
+        res = Agent(p).run()
+        freezes = [f for f in res.findings if f.oracle == "freeze"]
+        assert len(freezes) == 1 and "frame counter stays at" in freezes[0].detail, res.findings
+        assert frozen.game.restarts >= 2  # start of the run, then the recovery after the finding
+    finally:
+        frozen.close()
+
+    clean = FakeBridge()
+    try:
+        p = profile(tmp_path, clean.port, steps=60)
+        p.oracles.freeze_seconds = 0.05  # even with a tiny limit a running game is not a freeze
+        res = Agent(p).run()
+        assert [f for f in res.findings if f.oracle == "freeze"] == [], res.findings
+    finally:
+        clean.close()
