@@ -107,6 +107,9 @@ class Profile(BaseModel):
     decision: DecisionConfig = Field(default_factory=DecisionConfig)
     oracles: OracleConfig = Field(default_factory=OracleConfig)
     invariants: list[Invariant] = Field(default_factory=list)
+    # Benchmark only (pixelmind bench-unity): injected bug id -> oracles that count as catching it, e.g.
+    # {crash_settings: [crash], free_coins: [invariant]}. A normal run does not read it.
+    ground_truth: dict[str, list[str]] = Field(default_factory=dict)
     knowledge: list[KnowledgeConfig] = Field(default_factory=list)  # game docs the slow layer can consult
     output_dir: str = "runs"
 
