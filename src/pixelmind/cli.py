@@ -5,6 +5,7 @@
     pixelmind run profiles/fakegame.yaml            # one test run
     pixelmind run profiles/fakegame.yaml --strategy random
     pixelmind bench-fake --strategies heuristic random   # mini RQ1: bug recall on the fake game
+    pixelmind bench-unity profiles/gemmatch3-bugs.yaml   # recall and false alarms on the Unity test game
     pixelmind testgen generate ~/Developer/GemMatch3 --out testcases.json   # WP2: cases from the C# code
     pixelmind testgen run testcases.json --profile profiles/gemmatch3.yaml
 """
@@ -134,6 +135,33 @@ def cmd_bench_fake(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_bench_unity(args: argparse.Namespace) -> int:
+    """Each injected bug alone and the clean build, PixelMind next to a random tapper, several seeds."""
+    from . import bench
+
+    profile = Profile.load(args.profile)
+    if profile.device.type != "unity":
+        print("bench-unity needs a profile with device.type: unity.")
+        return 2
+    if not profile.device.app:
+        print("bench-unity needs device.app (a desktop build): each run starts the game again with one bug "
+              "switched on, which a game running in the Unity Editor cannot do.")
+        return 2
+    if not profile.ground_truth:
+        print(f"{args.profile} has no ground_truth (bug id -> oracles that should catch it), so there is "
+              "nothing to measure against.")
+        return 2
+    bugs = list(profile.ground_truth) if args.bugs == "all" else [b for b in args.bugs.split(",") if b]
+    unknown = [b for b in bugs if b not in profile.ground_truth]
+    if unknown:
+        print(f"No ground truth for: {', '.join(unknown)}. Known bugs: {', '.join(profile.ground_truth)}.")
+        return 2
+    runs = bench.run_benchmark(profile, bugs, args.strategies, args.seeds, args.steps, args.out)
+    path = bench.write_results(profile, runs, bugs, args.seeds, args.steps, args.out)
+    print(f"\n{path.read_text()}\nTable: {path}")
+    return 0
+
+
 def cmd_testgen(args: argparse.Namespace) -> int:
     """WP2: test cases from the game's C# code, run through the PixelMind Bridge."""
     import json
@@ -223,6 +251,16 @@ def main(argv: list[str] | None = None) -> int:
     bench.add_argument("--seed", type=int, default=0)
     bench.add_argument("--out", default="runs/bench")
     bench.set_defaults(func=cmd_bench_fake)
+
+    bu = sub.add_parser("bench-unity", help="recall and false alarms on a Unity test game with injected bugs")
+    bu.add_argument("profile", help="a Unity profile with ground_truth, e.g. profiles/gemmatch3-bugs.yaml")
+    bu.add_argument("--bugs", default="all", help="'all' (every bug in ground_truth) or ids separated by commas")
+    bu.add_argument("--seeds", type=int, default=3)
+    bu.add_argument("--steps", type=int, default=200)
+    bu.add_argument("--strategies", nargs="+", default=["heuristic", "random"],
+                    choices=["hierarchical", "fast_only", "vlm_every_step", "heuristic", "random"])
+    bu.add_argument("--out", default="runs/bench-unity")
+    bu.set_defaults(func=cmd_bench_unity)
 
     tg = sub.add_parser("testgen", help="test cases from the game's C# code (WP2)")
     tgs = tg.add_subparsers(dest="tg", required=True)
