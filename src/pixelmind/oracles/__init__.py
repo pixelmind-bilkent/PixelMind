@@ -49,15 +49,38 @@ class Oracle(ABC):
 
 
 class CrashOracle(Oracle):
-    """Crashes and ANRs from the device log and the process list (FR-12)."""
+    """Crashes and ANRs from the device log and the process list (FR-12).
+
+    The Unity Bridge reports an unhandled exception as one line, "CRASH: unhandled exception: <message> |
+    <first stack frame>". Each different exception becomes its own finding, named after the exception and the
+    method that threw it, so the report says where to look. The same exception seen again, also on another
+    screen, is counted on the first finding and not listed twice.
+    """
 
     name = "crash"
     CRASH = re.compile(r"FATAL EXCEPTION|Fatal signal|Native crash|CRASH:", re.IGNORECASE)
     ANR = re.compile(r"\bANR in\b|isn't responding", re.IGNORECASE)
+    EXCEPTION = re.compile(r"CRASH: unhandled exception: (?P<message>.*?)(?: \| (?P<frame>.*))?$")
+
+    def __init__(self) -> None:
+        self.first_screen: dict[str, str] = {}  # finding title -> screen where it was first seen
 
     def observe(self, obs: Observation) -> list[Finding]:
         out = []
-        crash_lines = [ln for ln in obs.logs if self.CRASH.search(ln)]
+        exceptions: dict[str, tuple[str, list[str]]] = {}  # title -> (detail, log lines)
+        crash_lines = []
+        for line in obs.logs:
+            if not self.CRASH.search(line):
+                continue
+            parsed = self._exception(line)
+            if parsed is None:
+                crash_lines.append(line)
+            else:
+                exceptions.setdefault(parsed[0], (parsed[1], []))[1].append(line)
+        for title, (detail, lines) in exceptions.items():
+            f = self._finding(obs, "critical", title, detail, list(dict.fromkeys(lines)))
+            f.signature = self.first_screen.setdefault(title, obs.state.signature)
+            out.append(f)
         anr_lines = [ln for ln in obs.logs if self.ANR.search(ln)]
         anr_on_screen = any(self.ANR.search(t) for t in obs.state.texts)
         if crash_lines or not obs.app_running:
@@ -68,6 +91,23 @@ class CrashOracle(Oracle):
             out.append(self._finding(obs, "critical", "Application Not Responding (ANR)",
                                      (anr_lines or ["ANR dialog on screen"])[0], anr_lines))
         return out
+
+    def _exception(self, line: str) -> tuple[str, str] | None:
+        """(title, detail) for a Bridge exception line, None for any other crash line."""
+        m = self.EXCEPTION.search(line)
+        if m is None:
+            return None
+        message, frame = m["message"].strip(), (m["frame"] or "").strip()
+        kind = re.match(r"[A-Za-z_][\w.]*", message)
+        name = kind.group(0).rsplit(".", 1)[-1] if kind else "exception"
+        # Unity writes a frame as "Shop.BuyBundle (System.Int32 id) (at Assets/Scripts/Shop.cs:41)"
+        method = re.match(r"[\w.<>`+]+", frame)
+        where = re.search(r"\(at (?:.*[/\\])?([^/\\]+:\d+)\)", frame)
+        title = f"Unhandled exception: {name}" + (f" in {method.group(0)}" if method else "")
+        detail = message + (f". Thrown in {frame}" if frame else "")
+        if where:
+            title += f" ({where.group(1)})"
+        return title, detail
 
 
 class FreezeOracle(Oracle):

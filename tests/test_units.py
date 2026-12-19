@@ -86,6 +86,28 @@ def test_crash_oracle_logs_and_process():
     assert "ANR" in o.observe(make_obs(make_state(), logs=["E/ActivityManager: ANR in com.x"]))[0].title
 
 
+def test_crash_finding_names_the_exception_and_where_it_was_thrown():
+    """T1.5: the Bridge sends "CRASH: unhandled exception: <message> | <first stack frame>"."""
+    o = CrashOracle()
+    coin = ("CRASH: unhandled exception: NullReferenceException: Object reference not set to an instance of an "
+            "object | Game.UI.CoinBar.DoOnClick () (at Assets/Scripts/UI/CoinBar.cs:42)")
+    shop = "CRASH: unhandled exception: ArgumentException: bundle 3 | Shop.BuyBundle (System.Int32 id)"
+    found = o.observe(make_obs(make_state(sig="home"), logs=["ERROR: something else", coin, coin, shop]))
+    assert [f.title for f in found] == [
+        "Unhandled exception: NullReferenceException in Game.UI.CoinBar.DoOnClick (CoinBar.cs:42)",
+        "Unhandled exception: ArgumentException in Shop.BuyBundle",
+    ]
+    assert found[0].severity == "critical" and found[0].log_excerpt == [coin]
+    assert "Object reference not set" in found[0].detail and "CoinBar.cs:42" in found[0].detail
+    # the same exception on another screen is the same finding: the report counts it, it does not list it twice
+    again = o.observe(make_obs(make_state(sig="shop"), logs=[coin]))
+    assert again[0].key == found[0].key and again[0].signature == "home"
+    # a line without a stack frame and a process that died still work
+    bare = o.observe(make_obs(make_state(), logs=["CRASH: unhandled exception: NullReferenceException"]))
+    assert bare[0].title == "Unhandled exception: NullReferenceException"
+    assert [f.title for f in o.observe(make_obs(make_state(), running=False))] == ["App crashed"]
+
+
 def test_freeze_needs_dead_inputs_and_time():
     o = FreezeOracle(OracleConfig(freeze_seconds=5, freeze_min_inputs=3))
     tap = Action("tap", target="e0", x=1, y=1, label="PLAY")
