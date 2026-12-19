@@ -175,6 +175,9 @@ class UnityBridgeDevice(Device):
 
     def _binary(self) -> list[str]:
         p = Path(self.app).expanduser()
+        if not p.exists():
+            # One profile for every laptop: it names the macOS build, a Windows or Linux build sits next to it.
+            p = next((q for q in (p.with_suffix(".exe"), p.with_suffix(".x86_64")) if q.exists()), p)
         if p.suffix == ".app":  # macOS bundle: run the executable inside so we own the process
             exe = next((p / "Contents" / "MacOS").iterdir())
             return [str(exe)]

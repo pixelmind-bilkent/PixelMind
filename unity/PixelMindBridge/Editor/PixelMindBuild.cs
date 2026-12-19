@@ -5,15 +5,24 @@ using UnityEngine;
 
 namespace PixelMind.Bridge.Editor
 {
-    /// <summary>Desktop test builds for PixelMind. Menu: PixelMind/Build macOS test build, or from a terminal:
-    /// Unity -batchmode -quit -projectPath . -executeMethod PixelMind.Bridge.Editor.PixelMindBuild.MacOS</summary>
+    /// <summary>Desktop test builds for PixelMind. Menu: PixelMind/Build ... test build, or from a terminal:
+    /// Unity -batchmode -quit -projectPath . -executeMethod PixelMind.Bridge.Editor.PixelMindBuild.MacOS
+    /// (or .Windows, .Linux). Windows and Linux need that build support module in the Unity Hub.</summary>
     public static class PixelMindBuild
     {
         [MenuItem("PixelMind/Build macOS test build")]
-        public static void MacOS()
+        public static void MacOS() => Build(BuildTarget.StandaloneOSX, ".app");
+
+        [MenuItem("PixelMind/Build Windows test build")]
+        public static void Windows() => Build(BuildTarget.StandaloneWindows64, ".exe");
+
+        [MenuItem("PixelMind/Build Linux test build")]
+        public static void Linux() => Build(BuildTarget.StandaloneLinux64, ".x86_64");
+
+        static void Build(BuildTarget target, string extension)
         {
             var scenes = EditorBuildSettings.scenes.Where(s => s.enabled).Select(s => s.path).ToArray();
-            var output = Path.Combine("Builds", PlayerSettings.productName.Replace(" ", "") + ".app");
+            var output = Path.Combine("Builds", PlayerSettings.productName.Replace(" ", "") + extension);
             PlayerSettings.fullScreenMode = FullScreenMode.Windowed;
             PlayerSettings.defaultScreenWidth = 540;
             PlayerSettings.defaultScreenHeight = 960;
@@ -25,7 +34,7 @@ namespace PixelMind.Bridge.Editor
             {
                 scenes = scenes,
                 locationPathName = output,
-                target = BuildTarget.StandaloneOSX,
+                target = target,
                 options = BuildOptions.Development,
             });
             Debug.Log("PixelMind build: " + report.summary.result + " -> " + output);

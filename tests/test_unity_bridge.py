@@ -223,3 +223,17 @@ def test_look_around_presses_each_button_of_a_screen_once_before_play(tmp_path):
         assert b.game.levels_started >= 1  # and then it plays
     finally:
         b.close()
+
+
+def test_profile_with_the_macos_build_also_starts_a_windows_or_linux_build(tmp_path):
+    """T0.5: profiles name GemMatch.app. On Windows the build next to it is GemMatch.exe."""
+    (tmp_path / "GemMatch.exe").write_text("")
+    dev = UnityBridgeDevice(app=str(tmp_path / "GemMatch.app"))
+    assert dev._binary() == [str(tmp_path / "GemMatch.exe")]
+    (tmp_path / "GemMatch.exe").unlink()
+    (tmp_path / "GemMatch.x86_64").write_text("")
+    assert dev._binary() == [str(tmp_path / "GemMatch.x86_64")]
+    mac = tmp_path / "Other.app" / "Contents" / "MacOS"
+    mac.mkdir(parents=True)
+    (mac / "Other").write_text("")
+    assert UnityBridgeDevice(app=str(tmp_path / "Other.app"))._binary() == [str(mac / "Other")]
