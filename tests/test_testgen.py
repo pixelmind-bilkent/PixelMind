@@ -152,3 +152,56 @@ def test_cases_run_through_the_bridge(tmp_path, bugs, expected):
     assert f"{list(expected.values()).count('pass')}/4 passed" in report
     assert (out / "junit.xml").read_text().count("<testcase") == 4
     assert len(json.loads((out / "results.json").read_text())) == 4
+
+
+def test_baseline_is_the_first_value_seen(tmp_path):
+    """The real Bridge reports active objects only: the move counter exists only once the level is open."""
+    bridge = FakeBridge()
+    real = bridge.game.handle
+
+    def handle(line):
+        reply = real(line)
+        if line == "state" and bridge.game.screen != "level":
+            reply["values"].pop("Level.MovesLeft")
+        return reply
+
+    bridge.game.handle = handle
+    cases = [CASES[0],
+             {"id": "only-at-end", "title": "Value appears only after the last step",
+              "steps": [{"action": "tap_label", "arg": "Play"}],
+              "expect": [{"state": "Level.MovesLeft", "op": "changes"}]}]
+    device = UnityBridgeDevice(port=bridge.port)
+    try:
+        device.start_app()
+        _, results = run_cases(device, cases, out_root=str(tmp_path), settle_s=0)
+    finally:
+        device.close()
+        bridge.close()
+    by_id = {r.id: r for r in results}
+    assert by_id["swap-uses-move"].status == "pass", by_id["swap-uses-move"].reason
+    assert by_id["only-at-end"].status == "fail"  # None -> 15 must not count as "changes"
+    assert "nothing to compare" in by_id["only-at-end"].reason
+
+
+def test_swap_waits_for_the_board_to_settle():
+    from pixelmind.testgen.execute import CaseRunner
+
+    board = {"rows": 1, "cols": 4, "cells": [["red", "red", "blue", "red"]],
+             "positions": [[10, 10], [20, 10], [30, 10], [40, 10]]}
+    replies = iter([False, False, True])
+
+    class Dev:
+        frozen = False
+
+        def __init__(self):
+            self.swipes = []
+
+        def observe(self):
+            return {"board": {"board": dict(board, accepts_input=next(replies))}}
+
+        def swipe(self, *a):
+            self.swipes.append(a)
+
+    dev = Dev()
+    assert CaseRunner(dev, settle_s=0).step({"action": "swipe_board", "arg": "auto"}) == "swap (0,2) with (0,3)"
+    assert dev.swipes == [(30, 10, 40, 10)]

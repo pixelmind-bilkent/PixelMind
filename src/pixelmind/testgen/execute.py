@@ -114,6 +114,10 @@ def check(expect: dict, before: dict, after: dict, texts: list[str]) -> dict:
         return out
     a, b, op = after.get(key), before.get(key), expect["op"]
     out |= {"key": key, "before": b, "after": a}
+    if b is None and op in ("increases", "decreases", "unchanged", "changes"):
+        # Without this, "changes" would pass on None -> 20 and hide a broken counter.
+        out |= {"ok": False, "actual": "the game reported this value only after the last step: nothing to compare"}
+        return out
     try:
         if op == "increases":
             ok = b is not None and a > b
@@ -152,6 +156,17 @@ class CaseRunner:
         time.sleep(self.settle_s)
         self.device.read_new_logs()  # logs from before this case belong to someone else
 
+    def _ready_board(self, timeout_s: float = 5.0) -> dict:
+        """The board once the game accepts input: a swap during a cascade or popup is refused by the game."""
+        end = time.monotonic() + timeout_s
+        while True:
+            board = (self._observe().get("board") or {}).get("board")
+            if board and board.get("accepts_input", True):
+                return board
+            if time.monotonic() >= end:
+                raise StepFailed("no board on screen" if not board else f"board still busy after {timeout_s:.0f}s")
+            time.sleep(0.25)
+
     def step(self, s: dict) -> str:
         action, arg = s["action"], s.get("arg")
         if action == "tap_label":
@@ -164,9 +179,7 @@ class CaseRunner:
             self.device.tap((x1 + x2) // 2, (y1 + y2) // 2)
             done = f"tap '{hit.get('label')}'"
         elif action == "swipe_board":
-            board = (self._observe().get("board") or {}).get("board")
-            if not board:
-                raise StepFailed("no board on screen")
+            board = self._ready_board()
             move = find_swap(board) if arg in (None, "auto") else _swipe_arg(arg)
             if move is None:
                 raise StepFailed("no legal swap on the board")
@@ -189,9 +202,15 @@ class CaseRunner:
         t0 = time.monotonic()
         try:
             self._reset()
-            before = self._observe().get("state", {}).get("values", {})
-            for s in case["steps"]:
+            # Baseline = the first value seen for each key, not only the values on the first screen: the Bridge
+            # reports active objects only, so LevelManager._moveCount appears once the level scene is open.
+            before = dict(self._observe().get("state", {}).get("values", {}))
+            steps = case["steps"]
+            for i, s in enumerate(steps):
                 res.steps.append(self.step(s))
+                if i < len(steps) - 1:
+                    for k, v in self._observe().get("state", {}).get("values", {}).items():
+                        before.setdefault(k, v)
             snap = self._observe()
             after = snap.get("state", {}).get("values", {})
             texts = snap.get("ui", {}).get("texts", [])
