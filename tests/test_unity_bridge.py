@@ -1,5 +1,6 @@
 """The Unity Bridge path end to end, against a fake game that speaks the Bridge protocol (no Unity needed)."""
 
+import json
 import sys
 from pathlib import Path
 
@@ -203,3 +204,22 @@ def test_a_freeze_that_ended_between_two_looks_is_still_reported(tmp_path):
         assert [f for f in res.findings if f.oracle == "freeze"] == [], res.findings
     finally:
         clean.close()
+
+
+def test_look_around_presses_each_button_of_a_screen_once_before_play(tmp_path):
+    """Seen on Gem-Match3: random exploring left the level panel without touching its booster buttons."""
+    b = FakeBridge(level_panels=True)
+    try:
+        p = profile(tmp_path, b.port, steps=30)
+        p.prefer, p.look_around = LEVEL_LOOP, 6
+        res = Agent(p).run()
+        rows = [json.loads(line) for line in (Path(res.dir) / "actions.jsonl").read_text().splitlines()]
+        actions = [r["action"] for r in rows]
+        play = next(i for i, a in enumerate(actions) if "'Play'" in a)
+        before = actions[:play]
+        # home, shop and settings are each looked at before the first level, every button once per screen
+        assert any("'Shop'" in a for a in before) and any("'Settings'" in a for a in before), before
+        assert len(before) == len(set(before)) or len(before) <= 8, before
+        assert b.game.levels_started >= 1  # and then it plays
+    finally:
+        b.close()

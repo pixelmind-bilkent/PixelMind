@@ -52,6 +52,7 @@ class Game:
             if profile.prefer else None
         self._ranked = [re.compile(x, re.IGNORECASE) for x in profile.prefer]  # earlier = more important
         self.pressed: dict[tuple[str, str], int] = {}  # (screen, label) -> presses since the last level
+        self.looked: dict[str, set[str]] = {}  # screen -> buttons pressed there once to see what they do
         self._give_up = [re.compile(x, re.IGNORECASE) for x in profile.give_up_on]
 
     def in_level(self, state: ScreenState) -> bool:
@@ -96,6 +97,13 @@ class Game:
         # A level's own popups (win, lose) are answered at once. On the menus the decision layers get
         # `explore_first` steps before the plugin goes back to playing.
         exploring = not view.in_level and state.step - self.left_level_step < self.p.explore_first
+        if not view.in_level and self.p.look_around:
+            done = self.looked.setdefault(state.signature, set())
+            for a in cands.values() if len(done) < self.p.look_around else []:
+                wanted = any(pattern.search(a.label or "") for pattern in self._ranked)
+                if a.kind == "tap" and a.label and a.label not in done and not wanted:
+                    done.add(a.label)
+                    return Decision(a, 1.0, "heuristic", reason="not pressed on this screen yet: look before moving on")
         # Patterns in profile order: on a level popup "Play" beats the popup's "Level 10" title. The same
         # button on the same screen is pressed at most twice until a level is played (a title that only
         # looks like a button, or a button that does nothing, must not trap the agent).

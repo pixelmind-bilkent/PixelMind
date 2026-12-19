@@ -96,6 +96,9 @@ class Profile(BaseModel):
     # 'prefer' button is pressed again. Without it the agent goes from level to level and the menus, where
     # many bugs live (settings, shop, events), are hardly visited. 0 = press 'prefer' buttons at once.
     explore_first: int = 0
+    # On a menu screen, press up to this many buttons that were not pressed there yet before a 'prefer' button.
+    # Random exploring can leave a screen without touching half of it (the booster buttons of a level panel).
+    look_around: int = 0
     # Out of moves with a "continue for coins" offer: decline it (never pay) by tapping the dialog's close
     # button, which loses the level and one life like any player who gives up. give_up_tap is the close
     # button's position as a fraction of the screen (x, y). Without it, list the texts in stop_on instead.
