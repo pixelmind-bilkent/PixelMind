@@ -29,6 +29,18 @@ def counter_name(key: str) -> str:
     return member
 
 
+ONLY_A_NUMBER = re.compile(r"[\d\s/.,:x×+%∞-]+")
+
+
+def button_label(element: dict) -> str:
+    """The Bridge labels a button by its first text. When that text is only a number (a booster count, the
+    coin bar), the label would change with the value and say nothing: use the object's name instead."""
+    label = element.get("label") or ""
+    if ONLY_A_NUMBER.fullmatch(label):
+        return (element.get("path") or label).rsplit("/", 1)[-1] or label
+    return label
+
+
 def _number(value) -> float | None:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
@@ -57,6 +69,9 @@ class BridgePerception:
     def __init__(self, device, counters: dict[str, str] | None = None):
         self.device = device
         self.wanted = counters or {}
+        self.cells = None  # the tiles at the last look
+        self.board_changes = 0
+        self.board_still = 0  # looks in a row with the same tiles
 
     def describe(self, rgb: np.ndarray, step: int, previous: np.ndarray | None) -> ScreenState:
         snap = self.device.observe()
@@ -70,10 +85,21 @@ class BridgePerception:
                 continue
             x1, y1, x2, y2 = e["box"]
             box = (int(x1 * sx), int(y1 * sy), int(x2 * sx), int(y2 * sy))
-            elements.append(Element(f"e{len(elements)}", "text", e["label"], box, 1.0))
+            elements.append(Element(f"e{len(elements)}", "text", button_label(e), box, 1.0))
         texts = list(dict.fromkeys(ui.get("texts", [])))  # unique, in screen order
         counters = parse_counters(texts)
         counters.update(state_counters(snap.get("state", {}).get("values", {}), self.wanted))
+        board = (snap.get("board") or {}).get("board")
+        if board:
+            # How often the tiles changed so far, and for how many looks they have been still. A rule can then
+            # say "a swap on a still board that moved tiles uses one move". It does not blame a swap that the
+            # game refused, or one sent while the tiles of the swap before it were still falling.
+            changed = self.cells is not None and board.get("cells") != self.cells
+            self.board_changes += changed
+            self.board_still = 0 if changed else self.board_still + 1
+            self.cells = board.get("cells")
+            counters["board_changes"] = float(self.board_changes)
+            counters["board_still"] = float(self.board_still)
         words = sorted({re.sub(r"\d+", "#", t.lower()) for t in texts if len(t) > 1})
         basis = "|".join(ui.get("screens", [])) + "||" + "|".join(words)
         state = ScreenState(

@@ -42,6 +42,11 @@ class Device(ABC):
         """Clock used by time-based oracles. The fake device overrides it with a virtual clock."""
         return time.monotonic()
 
+    def stalled_seconds(self) -> float | None:
+        """The longest time the game's main thread stood still since the last call, when the game can tell
+        (Unity Bridge). None = unknown, the freeze oracle then works from the screen."""
+        return None
+
     def frame_counter(self) -> int | None:
         """Frames the game has drawn so far, if the device can ask the game (Unity Bridge). None = unknown."""
         return None

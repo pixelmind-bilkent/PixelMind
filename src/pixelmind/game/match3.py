@@ -142,10 +142,16 @@ class Match3(Game):
                 self.idle = getattr(self, "idle", 0) + 1 if state.change < 0.01 else 0
                 if self.idle >= 3:
                     self.idle = 0
+                    self.dismissals = getattr(self, "dismissals", 0) + 1
+                    if self.dismissals == 4 and not self.p.on_phone:
+                        # Three taps closed nothing. Try Back once, so that "no way out" is said only after
+                        # every way was tried (the soft lock oracle asks for it). Not on a phone: there Back
+                        # can offer to leave the level, and leaving costs a life.
+                        return Decision(Action("back"), 1.0, "heuristic", reason="the overlay stays: try Back once")
                     tap = Action("tap", x=state.width // 2, y=int(state.height * 0.3), label="dismiss overlay")
                     return Decision(tap, 1.0, "heuristic", reason="board hidden by an overlay: tap to close it")
             return pressed
-        self.idle = 0
+        self.idle = self.dismissals = 0
         # Only a change in the tiles themselves means the last swap worked: idle animations (leaves
         # swaying, a character blinking) change pixels too and must not make a dud swap look new.
         layout = view.info.get("layout")

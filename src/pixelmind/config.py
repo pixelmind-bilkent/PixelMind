@@ -18,6 +18,9 @@ class DeviceConfig(BaseModel):
     bugs: list[str] = Field(default_factory=list)  # fake and unity devices: which injected bugs to turn on
     bridge_port: int = 8790  # unity only: the PixelMind Bridge port inside the game
     app: str | None = None  # unity only: desktop build to start (.app / .exe); empty = the game runs in the Editor
+    # unity only: save folders to put back before the game starts, as {clean copy: folder the game writes}. A game
+    # keeps levels won and coins between runs, so without this two runs of a benchmark do not start the same.
+    fresh_data: dict[str, str] = Field(default_factory=dict)
     settle_seconds: float = 0.6  # wait after each action before the next screenshot
 
 
@@ -50,8 +53,8 @@ class Invariant(BaseModel):
     """A rule over counters read from the screen (FR-16).
 
     `expr` is a Python expression over counter names. If `after_action` is set, the rule is checked
-    only after an action whose label contains that text, and `before.<name>` / `after.<name>` are
-    available. Example: {after_action: "Buy", expr: "after.coins < before.coins"}.
+    only after an action whose label contains that text (a regular expression, case does not matter), and
+    `before.<name>` / `after.<name>` are available. Example: {after_action: "Buy", expr: "after.coins < before.coins"}.
     """
 
     name: str
@@ -118,7 +121,12 @@ class Profile(BaseModel):
     invariants: list[Invariant] = Field(default_factory=list)
     # Benchmark only (pixelmind bench-unity): injected bug id -> oracles that count as catching it, e.g.
     # {crash_settings: [crash], free_coins: [invariant]}. A normal run does not read it.
+    # An entry can ask for words in the finding too: "crash: injected: settings" is a crash finding whose title
+    # or detail contains "injected: settings". Needed when the game has a crash of its own.
     ground_truth: dict[str, list[str]] = Field(default_factory=dict)
+    # Benchmark only: bugs that the game already has, in the same form. Findings that match are listed as known
+    # bugs of the game. They are not false alarms and they do not count as catching an injected bug.
+    known_findings: list[str] = Field(default_factory=list)
     knowledge: list[KnowledgeConfig] = Field(default_factory=list)  # game docs the slow layer can consult
     output_dir: str = "runs"
 
@@ -129,5 +137,20 @@ class Profile(BaseModel):
 
     @classmethod
     def load(cls, path: str | Path) -> Profile:
-        data = yaml.safe_load(Path(path).read_text()) or {}
-        return cls.model_validate(data)
+        return cls.model_validate(_read(Path(path)))
+
+
+def _read(path: Path) -> dict:
+    """A profile file as a dict. `extends: other.yaml` (next to this file) is read first and this file is laid
+    over it: dicts are merged key by key, everything else is replaced. So a profile with injected bugs only
+    lists what differs from the clean one."""
+    data = yaml.safe_load(path.read_text()) or {}
+    base = data.pop("extends", None)
+    return _merge(_read(path.parent / base), data) if base else data
+
+
+def _merge(base: dict, over: dict) -> dict:
+    out = dict(base)
+    for key, value in over.items():
+        out[key] = _merge(out[key], value) if isinstance(value, dict) and isinstance(out.get(key), dict) else value
+    return out

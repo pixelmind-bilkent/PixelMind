@@ -10,7 +10,7 @@ def make_device(cfg: DeviceConfig, seed: int = 0) -> Device:
     if cfg.type == "unity":
         from .unity import UnityBridgeDevice
 
-        return UnityBridgeDevice(port=cfg.bridge_port, app=cfg.app, bugs=cfg.bugs)
+        return UnityBridgeDevice(port=cfg.bridge_port, app=cfg.app, bugs=cfg.bugs, fresh_data=cfg.fresh_data)
     if not cfg.package:
         raise ValueError("device.package is required for android and ios devices")
     if cfg.type == "ios":

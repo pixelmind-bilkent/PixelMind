@@ -15,6 +15,7 @@ import base64
 import json
 import logging
 import os
+import shutil
 import socket
 import subprocess
 import time
@@ -32,18 +33,30 @@ class BridgeError(ConnectionError):
     pass
 
 
+def restore_data(folders: dict[str, str]) -> None:
+    """Copy each clean save folder over the folder the game writes (Unity .meta files are left out)."""
+    for clean, used in folders.items():
+        src, dst = Path(clean).expanduser(), Path(used).expanduser()
+        if src.is_dir():
+            shutil.copytree(src, dst, dirs_exist_ok=True, ignore=shutil.ignore_patterns("*.meta"))
+        else:
+            log.warning("fresh_data: %s is not a folder, the game keeps its old save", src)
+
+
 class UnityBridgeDevice(Device):
     def __init__(self, port: int = 8790, app: str | None = None, bugs: list[str] | None = None,
-                 host: str = "127.0.0.1", timeout_s: float = 8.0):
+                 host: str = "127.0.0.1", timeout_s: float = 8.0, fresh_data: dict[str, str] | None = None):
         self.host, self.port, self.timeout_s = host, port, timeout_s
         self.app = app
         self.bugs = bugs or []
+        self.fresh_data = fresh_data or {}
         self.proc: subprocess.Popen | None = None
         self.sock: socket.socket | None = None
         self.buf = b""
         self.last_frame = np.zeros((960, 540, 3), np.uint8)
         self.snapshot: dict = {}  # last ui/state/board reply, for perception
         self.frozen = False
+        self.stall_ms: float | None = None  # longest stall the Bridge reported since stalled_seconds() was read
 
     # ---- protocol -------------------------------------------------------------------------------------------
 
@@ -79,9 +92,20 @@ class UnityBridgeDevice(Device):
 
     def ping(self) -> dict | None:
         try:
-            return self.call("ping", timeout_s=2.0)
+            reply = self.call("ping", timeout_s=2.0)
         except BridgeError:
             return None
+        stalled = reply.get("stalled_ms")  # the Bridge forgets a stall once it has told us: keep the longest
+        if isinstance(stalled, (int, float)):
+            self.stall_ms = max(self.stall_ms or 0.0, float(stalled))
+        return reply
+
+    def stalled_seconds(self) -> float | None:
+        """The Bridge measures the gap between two frames inside the game, so a short freeze between two of our
+        looks is not missed. An older Bridge does not send it."""
+        self.ping()
+        stalled, self.stall_ms = self.stall_ms, None
+        return stalled / 1000.0 if stalled is not None else None
 
     def frame_counter(self) -> int | None:
         """The Bridge answers `ping` from its own thread: the frame number stops when the main thread hangs."""
@@ -158,6 +182,8 @@ class UnityBridgeDevice(Device):
 
     def start_app(self) -> None:
         if self.app:
+            if self.proc is None:  # the first start of this run: same save as every other run
+                restore_data(self.fresh_data)
             if self.proc is None or self.proc.poll() is not None:
                 env = dict(os.environ, PIXELMIND_BRIDGE_PORT=str(self.port), PIXELMIND_BUGS=",".join(self.bugs))
                 self.proc = subprocess.Popen(
@@ -175,6 +201,8 @@ class UnityBridgeDevice(Device):
         while time.monotonic() < end:
             if self.ping() is not None:
                 time.sleep(1.0)  # let the scene finish loading
+                self.ping()
+                self.stall_ms = None  # loading the first scene is not a freeze
                 return
             time.sleep(0.5)
         raise BridgeError(f"the game did not open the bridge port {self.port} in {seconds:.0f} s")

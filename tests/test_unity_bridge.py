@@ -11,7 +11,7 @@ from fake_bridge import FakeBridge
 from pixelmind.agent import Agent
 from pixelmind.config import Invariant, Profile
 from pixelmind.device.unity import UnityBridgeDevice
-from pixelmind.perception.bridge import BridgePerception, counter_name, state_counters
+from pixelmind.perception.bridge import BridgePerception, button_label, counter_name, state_counters
 
 
 @pytest.fixture
@@ -146,3 +146,60 @@ def test_profile_names_the_counters_it_wants(bridge):
     dev = UnityBridgeDevice(port=bridge.port)
     state = BridgePerception(dev, {"wallet": "Wallet.m_Coins"}).describe(dev.screenshot(), 0, None)
     assert state.counters == {"coins": 100.0, "wallet": 100.0}  # "Coins: 100" on screen, plus the named value
+
+
+def test_number_only_buttons_are_named_after_their_object():
+    """Seen on Gem-Match3: booster buttons are labelled by their count ("40"), the coin bar by the amount."""
+    path = "Level Panel/InnerPanel/Add Boosters To Level/TNTButton"
+    assert button_label({"label": "40", "path": path}) == "TNTButton"
+    assert button_label({"label": "30/250", "path": "Upper Bar/Main Event Panel"}) == "Main Event Panel"
+    assert button_label({"label": "Level 2", "path": "Lower Bar/Level Panel Button/Button"}) == "Level 2"
+    assert button_label({"label": "902d 17h", "path": "Left Event Bar/Event"}) == "902d 17h"
+    assert button_label({"label": "7"}) == "7"
+
+
+def test_save_folder_is_put_back_before_a_run(tmp_path):
+    from pixelmind.device.unity import restore_data
+
+    clean, used = tmp_path / "clean", tmp_path / "used"
+    (clean / "General").mkdir(parents=True)
+    (clean / "General" / "UserData.json").write_text('{"currentLevel": 1}')
+    (clean / "General" / "UserData.json.meta").write_text("unity")
+    (used / "General").mkdir(parents=True)
+    (used / "General" / "UserData.json").write_text('{"currentLevel": 7}')
+    restore_data({str(clean): str(used), str(tmp_path / "missing"): str(used)})
+    assert (used / "General" / "UserData.json").read_text() == '{"currentLevel": 1}'
+    assert not (used / "General" / "UserData.json.meta").exists()
+
+
+def test_board_changes_are_counted(bridge):
+    dev = UnityBridgeDevice(port=bridge.port)
+    perception = BridgePerception(dev)
+    assert "board_changes" not in perception.describe(dev.screenshot(), 0, None).counters  # no board on the menu
+    bridge.game.press("Play")
+    def look(step):
+        c = perception.describe(dev.screenshot(), step, None).counters
+        return c["board_changes"], c["board_still"]
+
+    first, again = look(1), look(2)
+    bridge.game.board[0][0], bridge.game.board[0][1] = bridge.game.board[0][1], "other"
+    assert (first, again, look(3), look(4)) == ((0.0, 1.0), (0.0, 2.0), (1.0, 0.0), (1.0, 1.0))
+
+
+def test_a_freeze_that_ended_between_two_looks_is_still_reported(tmp_path):
+    """Seen on Gem-Match3 on 19 Dec 2026: a 12 s freeze was over before the frame counter had stood still for
+    8 s in our looks. The Bridge now measures the stall inside the game."""
+    game = FakeBridge(bugs=["stall_shop"], reports_stall=True)
+    try:
+        res = Agent(profile(tmp_path, game.port, steps=40)).run()
+        freezes = [f for f in res.findings if f.oracle == "freeze"]
+        assert len(freezes) == 1 and "stood still for 12s after Tap 'Shop'" in freezes[0].detail, res.findings
+    finally:
+        game.close()
+
+    clean = FakeBridge(reports_stall=True)
+    try:
+        res = Agent(profile(tmp_path, clean.port, steps=40)).run()
+        assert [f for f in res.findings if f.oracle == "freeze"] == [], res.findings
+    finally:
+        clean.close()

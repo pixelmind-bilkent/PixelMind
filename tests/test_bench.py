@@ -88,3 +88,16 @@ def test_bench_unity_says_what_is_missing(tmp_path, capsys):
     editor.write_text("name: x\ndevice: {type: unity}\nground_truth: {a: [crash]}\n")
     assert main(["bench-unity", str(editor)]) == 2
     assert "device.app" in capsys.readouterr().out
+
+
+def test_ground_truth_can_ask_for_words_and_known_bugs_are_set_aside():
+    from pixelmind.bench import matches
+    from pixelmind.types import Finding
+
+    ours = Finding("crash", "critical", "Unhandled exception: NullReferenceException in Bugs.Hook",
+                   "NullReferenceException: PixelMind injected: settings. Thrown in Bugs.Hook ()", 3, "s")
+    theirs = Finding("crash", "critical", "Unhandled exception: NullReferenceException in CoinResourceBar.DoOnClick",
+                     "Object reference not set", 9, "s")
+    assert matches(ours, "crash") and matches(theirs, "crash")
+    assert matches(ours, "crash: injected: settings") and not matches(theirs, "crash: injected: settings")
+    assert matches(theirs, "crash: CoinResourceBar.DoOnClick") and not matches(theirs, "freeze")

@@ -130,7 +130,7 @@ class Agent:
                     running = dev.is_app_running()
                     obs = Observation(step, state, frame, pending[1] if pending else None, prev_state,
                                       dev.read_new_logs(), running, dev.now(), self.graph, recent,
-                                      frame_counter=dev.frame_counter())
+                                      frame_counter=dev.frame_counter(), stalled_seconds=dev.stalled_seconds())
 
                     # ---- oracles -------------------------------------------------------------------------
                     restart = not running

@@ -2,7 +2,8 @@
 
 Screens: home (Play, Shop, Settings), shop (BUY GEM, Back), level (6x6 match-3 board, Back).
 Bugs: free_purchase (BUY GEM costs nothing), settings_exception (Settings throws an exception),
-freeze_shop (opening the shop hangs the main thread: only `ping` and `logs` still answer, as in the real Bridge).
+freeze_shop (opening the shop hangs the main thread: only `ping` and `logs` still answer, as in the real Bridge),
+stall_shop (opening the shop hangs the game for 12 s, and the game runs again before the next look).
 
 With `level_panels=True` a level ends like in Gem-Match3: a win shows the Level Completed panel (Continue), and
 running out of moves shows the No Moves Left panel (Play On costs coins, the close button is asked twice), then
@@ -28,7 +29,8 @@ PLAY_ON_COST = 90
 
 
 class Game:
-    def __init__(self, bugs=(), seed=0, level_panels=False, moves_per_level=15, swaps_to_win=5):
+    def __init__(self, bugs=(), seed=0, level_panels=False, moves_per_level=15, swaps_to_win=5, reports_stall=False):
+        self.reports_stall, self.stalled_ms = reports_stall, 0  # a newer Bridge measures stalls inside the game
         self.level_panels, self.moves_per_level, self.swaps_to_win = level_panels, moves_per_level, swaps_to_win
         self.panel: str | None = None  # "won", "no_moves", "lose_these", "try_again": on top of the level
         self.level, self.level_swaps = 1, 0
@@ -83,6 +85,9 @@ class Game:
         cmd, _, arg = line.partition(" ")
         if not self.frozen:
             self.frame += 1
+        if cmd == "ping" and self.reports_stall:
+            stalled, self.stalled_ms = self.stalled_ms, 0
+            return {"ok": True, "frame": self.frame, "scene": self.screen, "stalled_ms": stalled}
         if cmd == "ping":
             return {"ok": True, "frame": self.frame, "scene": "Main"}
         if cmd == "restart":  # stands for killing and starting the game again
@@ -163,6 +168,8 @@ class Game:
         elif label == "Shop":
             self.screen = "shop"
             self.frozen = "freeze_shop" in self.bugs
+            if "stall_shop" in self.bugs:  # the game hung for 12 s and is running again when we look
+                self.stalled_ms = 12000
         elif label == "Settings":
             if "settings_exception" in self.bugs:
                 self.logs.append("CRASH: unhandled exception: NullReferenceException | SettingsMenu.Open()")

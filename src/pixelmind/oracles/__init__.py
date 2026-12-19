@@ -36,6 +36,9 @@ class Observation:
     # Frames the game has drawn so far, when the device can ask the game itself (Unity Bridge `ping`). The
     # Bridge answers `ping` from its own thread, so the number stops while the game's main thread hangs.
     frame_counter: int | None = None
+    # The longest time the game's main thread stood still since the last observation, measured inside the game
+    # (Unity Bridge). None when the device cannot tell.
+    stalled_seconds: float | None = None
 
 
 class Oracle(ABC):
@@ -98,6 +101,8 @@ class CrashOracle(Oracle):
         if m is None:
             return None
         message, frame = m["message"].strip(), (m["frame"] or "").strip()
+        # A player build writes the full path of the computer that built it: keep the part inside the project.
+        frame = re.sub(r"\(at [^)]*?[/\\](Assets[/\\][^)]*)\)", r"(at \1)", frame)
         kind = re.match(r"[A-Za-z_][\w.]*", message)
         name = kind.group(0).rsplit(".", 1)[-1] if kind else "exception"
         # Unity writes a frame as "Shop.BuyBundle (System.Int32 id) (at Assets/Scripts/Shop.cs:41)"
@@ -116,8 +121,9 @@ class FreezeOracle(Oracle):
     A static screen alone is not a freeze (the player may just be thinking). We need inputs that
     got no response, over some time, and preferably an input that is *known* to work on this screen.
 
-    With the Unity Bridge we do not guess from pixels: the game reports how many frames it has drawn. If that
-    number stands still for `freeze_seconds` while inputs are sent, the main thread hangs.
+    With the Unity Bridge we do not guess from pixels. The Bridge measures the gap between two frames inside the
+    game: a gap of `freeze_seconds` or more is a freeze, also when it ended before we looked again. An older
+    Bridge only reports how many frames were drawn: then the number must stand still for `freeze_seconds`.
     """
 
     name = "freeze"
@@ -130,8 +136,11 @@ class FreezeOracle(Oracle):
         self.counter: int | None = None  # last frame counter seen, and since when it has not moved
         self.counter_since = 0.0
         self.counter_inputs: list[Action] = []
+        self.stalling = False  # a stall is reported once, also when the next look still sees it
 
     def observe(self, obs: Observation) -> list[Finding]:
+        if obs.stalled_seconds is not None:
+            return self._from_stall(obs)
         if obs.frame_counter is not None:
             return self._from_frame_counter(obs)
         if _responded(obs) or not obs.app_running:
@@ -155,6 +164,17 @@ class FreezeOracle(Oracle):
                                   f"Screen unchanged for {obs.now - self.static_since:.0f}s after "
                                   f"{len(self.dead_inputs)} inputs ({tried})")]
         return []
+
+    def _from_stall(self, obs: Observation) -> list[Finding]:
+        if not obs.app_running or obs.stalled_seconds < self.cfg.freeze_seconds:
+            self.stalling = False
+            return []
+        if self.stalling:
+            return []
+        self.stalling = True
+        after = f" after {obs.action.describe()}" if obs.action is not None else ""
+        return [self._finding(obs, "critical", "Interface freeze",
+                              f"The game's main thread stood still for {obs.stalled_seconds:.0f}s{after}")]
 
     def _from_frame_counter(self, obs: Observation) -> list[Finding]:
         # any change counts as alive: the counter starts again from zero when the game is restarted
@@ -282,7 +302,7 @@ class InvariantOracle(Oracle):
                 if inv.after_action:
                     if obs.prev_state is None or obs.action is None:
                         continue
-                    if inv.after_action.lower() not in obs.action.label.lower():
+                    if not re.search(inv.after_action, obs.action.label, re.IGNORECASE):
                         continue
                     ns = {"before": _Ns(obs.prev_state.counters), "after": _Ns(obs.state.counters)}
                 else:

@@ -4,8 +4,9 @@ false alarms does it raise, how fast and at what cost, next to a random tapper o
     pixelmind bench-unity profiles/gemmatch3-bugs.yaml --bugs all --seeds 3 --steps 200
 
 One run = one game build with one bug switched on (or none: the clean build measures false alarms), one
-strategy, one seed. The profile's `ground_truth` says which oracles count as catching each bug. Results go to
-<out>/bench.md (the table for slides and reports) and <out>/bench.json (every run, for plots).
+strategy, one seed. The profile's `ground_truth` says which findings count as catching each bug: an oracle name,
+or "oracle: words" when the words must be in the finding. `known_findings` lists bugs the game already has, in
+the same form. Results go to <out>/bench.md (the table for slides and reports) and <out>/bench.json (every run).
 """
 
 from __future__ import annotations
@@ -87,11 +88,19 @@ class BenchRun:
     caught: bool
     first_step: int | None  # step of the first finding from an expected oracle
     other_findings: list[str]  # findings no injected bug explains (needs-review ones are left out)
+    known_findings: list[str]  # findings that match a bug the game is known to have (profile.known_findings)
     steps: int
     cost_usd: float
     duration_s: float
     stop_reason: str
     run_dir: str
+
+
+def matches(finding, rule: str) -> bool:
+    """`rule` is an oracle name, or "oracle: words" where the words must be in the finding's title or detail."""
+    oracle, _, words = rule.partition(":")
+    text = f"{finding.title} {finding.detail}".lower()
+    return finding.oracle == oracle.strip() and words.strip().lower() in text
 
 
 def run_benchmark(profile: Profile, bugs: list[str], strategies: list[str], seeds: int, steps: int, out: str,
@@ -118,16 +127,19 @@ def run_benchmark(profile: Profile, bugs: list[str], strategies: list[str], seed
                 t0 = time.monotonic()
                 res = Agent(p, **extra).run()
                 expected = truth.get(bug, set())
-                hits = [f for f in res.findings if f.oracle in expected]
-                others = [f"{f.oracle}: {f.title}" for f in res.findings
-                          if f.oracle not in expected and not f.needs_review]
+                hits = [f for f in res.findings if any(matches(f, rule) for rule in expected)]
+                rest = [f for f in res.findings if f not in hits and not f.needs_review]
+                known = [f for f in rest if any(matches(f, rule) for rule in profile.known_findings)]
+                others = [f"{f.oracle}: {f.title}" for f in rest if f not in known]
                 run = BenchRun(strategy, bug, seed, bool(hits), min((f.step for f in hits), default=None), others,
+                               [f"{f.oracle}: {f.title}" for f in known],
                                res.summary["steps"], res.summary["cost_usd"]["total"], time.monotonic() - t0,
                                res.summary["stop_reason"], res.dir)
                 runs.append(run)
                 mark = "-" if bug is None else ("yes" if run.caught else "NO")
                 log(f"{strategy:<13} {bug or '(clean)':<22} {seed:>4}  {mark:<6} "
-                    f"{run.first_step if run.first_step is not None else '':>5}  {'; '.join(others)}")
+                    f"{run.first_step if run.first_step is not None else '':>5}  {'; '.join(others)}"
+                    + (f"  [known: {len(known)}]" if known else ""))
     return runs
 
 
@@ -166,6 +178,11 @@ def render_markdown(profile: Profile, runs: list[BenchRun], bugs: list[str], see
             first = [r.first_step for r in mine if r.first_step is not None]
             cells.append(f"{sum(r.caught for r in mine)}/{len(mine)}" + (f", step {_mean(first):.0f}" if first else ""))
         lines.append(f"| {b} | {', '.join(sorted(profile.ground_truth[b]))} | " + " | ".join(cells) + " |")
+    seen = sorted({k for r in runs for k in r.known_findings})
+    if seen:
+        lines += ["", ("The game has bugs of its own that we did not put in. They are not counted above. "
+                       "Runs that reported them:"), ""]
+        lines += [f"- {k} ({sum(k in r.known_findings for r in runs)} of {len(runs)} runs)" for k in seen]
     lost = [r for r in runs if r.stop_reason.startswith("device connection lost")]
     if lost:
         lines += ["", (f"{len(lost)} of {len(runs)} runs lost the connection to the game and ended early. "

@@ -4,7 +4,7 @@ import cv2
 import numpy as np
 import pytest
 
-from pixelmind.config import Invariant, OracleConfig
+from pixelmind.config import Invariant, OracleConfig, Profile
 from pixelmind.decision import Decider, DecisionContext, HierarchicalDecider
 from pixelmind.decision.base import ApiError
 from pixelmind.decision.heuristic import HeuristicDecider
@@ -304,3 +304,35 @@ def test_rendering_reports_solid_magenta_blocks_only():
     ok, jpg = cv2.imencode(".jpg", cv2.cvtColor(missing, cv2.COLOR_RGB2BGR))  # the Bridge sends JPEG frames
     decoded = cv2.cvtColor(cv2.imdecode(jpg, cv2.IMREAD_COLOR), cv2.COLOR_BGR2RGB)
     assert ok and len(r.observe(make_obs(make_state(), frame=decoded))) == 1
+
+
+def test_profile_extends_another_profile(tmp_path):
+    (tmp_path / "base.yaml").write_text(
+        "name: base\ngame: generic\nprefer: ['^Play$']\ndevice: {type: unity, bridge_port: 8790}\n")
+    (tmp_path / "bugs.yaml").write_text(
+        "extends: base.yaml\nname: bugs\ndevice: {bugs: [crash_settings]}\n"
+        "ground_truth: {crash_settings: [crash]}\n")
+    p = Profile.load(tmp_path / "bugs.yaml")
+    assert (p.name, p.prefer, p.device.type, p.device.bridge_port) == ("bugs", ["^Play$"], "unity", 8790)
+    assert p.device.bugs == ["crash_settings"] and p.ground_truth == {"crash_settings": ["crash"]}
+    assert Profile.load(tmp_path / "base.yaml").device.bugs == []
+
+
+def test_invariant_action_filter_is_a_pattern():
+    oracle = InvariantOracle([Invariant(name="a booster keeps the coins", after_action="(TNT|Rocket)Button",
+                                        expr="after.coins == before.coins")])
+    before, after = make_state(counters={"coins": 100.0}), make_state(counters={"coins": 600.0}, step=1)
+
+    def tap(label):
+        return make_obs(after, action=Action("tap", x=1, y=1, label=label), prev=before)
+
+    assert len(oracle.observe(tap("TNTButton"))) == 1 and len(oracle.observe(tap("HorizontalRocketButton"))) == 1
+    assert oracle.observe(tap("Play")) == []
+
+
+def test_crash_detail_has_no_path_of_the_build_computer():
+    line = ("CRASH: unhandled exception: NullReferenceException: Object reference not set | "
+            "Game.UI.CoinBar.DoOnClick () (at /Users/someone/Developer/Game/Assets/_Scripts/UI/CoinBar.cs:46)")
+    [f] = CrashOracle().observe(make_obs(make_state(), logs=[line]))
+    assert "someone" not in f.detail and "(at Assets/_Scripts/UI/CoinBar.cs:46)" in f.detail
+    assert f.title.endswith("in Game.UI.CoinBar.DoOnClick (CoinBar.cs:46)")
