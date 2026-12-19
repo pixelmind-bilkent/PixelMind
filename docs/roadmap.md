@@ -36,7 +36,8 @@ When you finish a task, update its row here in the same PR.
 - Rendering oracle false alarm on Gem-Match3 (WP3).
 - Input System injection (`PIXELMIND_INPUT=input_system`) is broken (§6).
 - No Android/iOS build of Gem-Match3 with the Bridge (later; CS492).
-- Test-case generation from source code (WP2) does not exist yet.
+- Test-case generation from source code (WP2): extractor, generator and executor exist and pass on the fake
+  Bridge (2026-12-19); not yet run on Gem-Match3.
 - Console has no Unity-specific view (WP5).
 
 ---
@@ -169,9 +170,9 @@ The expert's idea: read the game's C# and derive test cases, then run them throu
 
 | # | Task | Accept | By |
 |---|---|---|---|
-| 2.1 | `src/pixelmind/testgen/` : collect C# files of a Unity project (skip `Plugins/`, `Library/`), extract UI handlers (`onClick.AddListener`, `IPointerClickHandler`, `[SerializeField] Button`), event names (`GameEvents.*`), counters (`_moveCount`, coins) | unit test on a small C# fixture (write our own fixture, not game code) | 21 Dec |
-| 2.2 | LLM (OpenRouter, cheap model) turns that into test cases, JSON schema: `{id, title, steps:[{action:"tap_label"\|"swipe_board"\|"wait"\|"back", arg}], expect:[{state:"LevelManager._moveCount", op:"decreases"}]}` | schema in `docs/testcase.schema.json`; 10 cases generated for Gem-Match3 | 21 Dec |
-| 2.3 | Executor: runs a case through `UnityBridgeDevice`, checks `expect` against `state`, writes pass/fail into the run report | 5 cases run green on Gem-Match3, 1 fails on an injected bug | 22 Dec |
+| 2.1 | `src/pixelmind/testgen/` : collect C# files of a Unity project (skip `Plugins/`, `Library/`), extract UI handlers (`onClick.AddListener`, `IPointerClickHandler`, `[SerializeField] Button`), event names (`GameEvents.*`), counters (`_moveCount`, coins) | unit test on a small C# fixture (write our own fixture, not game code) — **done 2026-12-19**: `testgen/extract.py`, fixture `tests/fixtures/unity_project`, `pixelmind testgen extract <project>`. Not yet run on Gem-Match3 | 21 Dec |
+| 2.2 | LLM (OpenRouter, cheap model) turns that into test cases, JSON schema: `{id, title, steps:[{action:"tap_label"\|"swipe_board"\|"wait"\|"back", arg}], expect:[{state:"LevelManager._moveCount", op:"decreases"}]}` | schema in `docs/testcase.schema.json`; 10 cases generated for Gem-Match3 — **code done 2026-12-19** (`testgen/generate.py`, schema, LLM tested with a mocked reply; `--offline` rule-based fallback). **Open:** 10 real cases for Gem-Match3 (needs the OpenRouter key and the game checkout) | 21 Dec |
+| 2.3 | Executor: runs a case through `UnityBridgeDevice`, checks `expect` against `state`, writes pass/fail into the run report | 5 cases run green on Gem-Match3, 1 fails on an injected bug — **code done 2026-12-19** (`testgen/execute.py`, `pixelmind testgen run cases.json --profile profiles/gemmatch3.yaml`; `runs/testcases-*/report.md`, `junit.xml`, `results.json`). Verified on `tests/fake_bridge.py` only: clean 3/3 pass, `free_purchase` and `settings_exception` caught. **Open:** Gem-Match3 run (needs WP4 bugs) | 22 Dec |
 | 2.4 (CS492) | Vision fallback for non-Bridge games: keep `perception/state.py` OCR path working; benchmark OCR vs Bridge accuracy on Gem-Match3 (Bridge = ground truth) | table in A&R/design report | Feb |
 
 ### WP3 — Bridge (C#) and oracles — **Erenalp**
