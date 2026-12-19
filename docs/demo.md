@@ -8,7 +8,7 @@ The CS491 demo is on Wednesday 23 December 2026 from 12:20 to 12:40 Turkey time,
 Do these steps on the demo computer and on one second computer.
 
 ```bash
-git pull
+git checkout demo/day && git pull
 source .venv/bin/activate
 uv pip install -e ".[dev]"
 ./scripts/setup_gemmatch3.sh        # Windows: scripts\setup_gemmatch3.ps1
