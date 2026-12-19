@@ -57,4 +57,36 @@ them under `known_findings`, so the benchmark counts them apart from false alarm
 
 ## What is measured so far
 
-MEASURED
+We ran `pixelmind bench-unity profiles/gemmatch3-bugs.yaml --bugs all --seeds 2 --steps 150 --strategies
+heuristic random` on the night of 19 to 20 December 2026. The build was the macOS build of Gem-Match3 (Unity
+6000.0.32f1) on one MacBook. Each run had 150 steps and one bug switched on, or no bug for the clean build. There
+were 28 runs. No model was called, so the cost was zero.
+
+| | Rule-based agent | Random taps |
+|---|---|---|
+| Bug runs that caught their bug | 12 of 12 | 6 of 12 |
+| Bugs caught at least once | 6 of 6 | 4 of 6 |
+| False alarms on the clean build | 0 in 2 runs | 1 in 2 runs |
+| Other findings on bug runs | 0 | 2 |
+| Mean time per run | 156 s | 90 s |
+
+| Bug | Rule-based agent, caught and mean first step | Random taps, caught and mean first step |
+|---|---|---|
+| `crash_settings` | 2 of 2, step 8 | 2 of 2, step 8 |
+| `freeze_fortune` | 2 of 2, step 32 | 1 of 2, step 51 |
+| `softlock_level_end` | 2 of 2, step 82 | 0 of 2 |
+| `missing_texture` | 2 of 2, step 24 | 2 of 2, step 82 |
+| `free_coins` | 2 of 2, step 32 | 1 of 2, step 4 |
+| `wrong_moves` | 2 of 2, step 53 | 0 of 2 |
+
+These numbers have limits.
+
+- We wrote the bugs and we tuned the profile on the same game on the same day. This is not an independent test.
+- Two seeds per case is a small sample.
+- The three extra findings of random taps are soft lock reports. In one of them the Settings panel did not close
+  for 25 actions on the clean build. We did not check if that is a false alarm or a real problem of the game.
+- The exceptions that the game has by itself came up in most runs (`CoinResourceBar.DoOnClick` in 22 of 28).
+  They are set aside as known and are not counted in the table.
+
+In a separate run from the console with all six bugs on, the rule-based agent found all six in 200 steps
+(19 December 2026, 242 s).

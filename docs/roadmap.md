@@ -28,17 +28,19 @@ When you finish a task, update its row here in the same PR.
 | Bridge protocol end-to-end without Unity | agent plays and finds invariant + crash bugs | `tests/test_unity_bridge.py` with `tests/fake_bridge.py` |
 | **Bridge inside a real Unity game** (Gem-Match3, Unity 6000.0.32f1, macOS build) | `ui`, `state`, `board`, `shot`, `logs`, `tap`, `swipe` work; board read matches the screenshot exactly | 2026-12-19 |
 | **PixelMind agent on Gem-Match3**, heuristic, 80 steps | 7 screens, entered Level 1, ~10 solver moves incl. specials (rocket, missile); 1 finding = **false alarm** (pink gems trip the magenta check) | 2026-12-19, `runs/gemmatch3-20261219-151224` (local) |
+| **Six injected bugs in Gem-Match3**, benchmark, 150 steps, 2 seeds, one bug per run | rule-based agent 12/12 bug runs, 0 false alarms in 2 clean runs; random taps 6/12, 1 false alarm. The rendering false alarm is gone | 2026-12-20, `docs/gemmatch3-bugs.md` |
+| **Console on Gem-Match3**, all six bugs on, rule-based, 200 steps | all six found, plus one exception of the game itself, 242 s | 2026-12-19, started from `pixelmind ui` |
 | Royal Kingdom on iPhone (OCR path) | agent plays levels; **no oracle has fired on Royal Kingdom** | Dec 2026, WDA |
 
 ### Not done / not verified
 
-- No injected bugs in Gem-Match3 yet (WP4). Until they exist, the Unity demo shows play, not bug finding.
-- Rendering oracle false alarm on Gem-Match3 (WP3).
+- The Gem-Match3 benchmark has two seeds per case and the profile was tuned on the same game. A test on a second
+  game is open (T3.2).
+- The Windows and Linux builds of the test game are written and not run yet (T0.5).
 - Input System injection (`PIXELMIND_INPUT=input_system`) is broken (§6).
 - No Android/iOS build of Gem-Match3 with the Bridge (later; CS492).
 - Test-case generation from source code (WP2): extractor, generator and executor exist and pass on the fake
-  Bridge (2026-12-19); not yet run on Gem-Match3.
-- Console has no Unity-specific view (WP5).
+  Bridge (2026-12-19). On Gem-Match3 the 10 rule-based cases pass on the clean build (2026-12-19).
 
 ---
 
