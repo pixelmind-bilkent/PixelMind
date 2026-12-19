@@ -1,0 +1,25 @@
+# Demo for the CS491 presentation: the fake game with all five injected bugs.
+# Uses Jev + Qwen-VL if OPENROUTER_API_KEY is set (in .env), otherwise the offline heuristic layer.
+name: demo
+title: Sample game with 5 injected bugs
+modes: [smoke, exploratory]
+goals: [Select Level, Shop, Settings]
+
+device:
+  type: fake
+  settle_seconds: 0
+  bugs: [crash_level2, freeze_shop, softlock_settings, missing_texture, free_purchase]
+
+budget:
+  max_minutes: 10
+  max_cost_usd: 0.20
+  max_steps: 160
+
+decision:
+  strategy: hierarchical
+  confidence_threshold: 0.3
+
+invariants:
+  - name: purchase_costs_coins
+    after_action: BUY
+    expr: "after.coins < before.coins or before.coins < 30"

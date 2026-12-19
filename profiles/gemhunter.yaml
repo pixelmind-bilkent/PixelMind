@@ -1,0 +1,23 @@
+# Gem Hunter Match (Unity's sample match-3) with the PixelMind Bridge package inside.
+# Open the project in Unity and press Play (device.app empty), or point device.app at a desktop build.
+# No OCR: the game reports its buttons, texts, counters and board through the Bridge.
+name: gemhunter
+title: Gem Hunter Match (Unity, PixelMind Bridge)
+game: unity_match3
+modes: [smoke, exploratory]
+
+device:
+  type: unity
+  bridge_port: 8790
+  settle_seconds: 0.3
+  # app: ~/Developer/GemHunterMatch/Builds/GemHunter.app
+  # bugs: [crash_level2, free_purchase]   # read by our injected bugs (PIXELMIND_BUGS), once Kerem adds them
+
+budget:
+  max_minutes: 10
+  max_cost_usd: 0.20
+  max_steps: 200
+
+decision:
+  strategy: hierarchical
+  confidence_threshold: 0.3

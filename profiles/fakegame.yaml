@@ -1,0 +1,25 @@
+# Runs the agent against the built-in fake game (no emulator needed).
+# Turn bugs on/off under device.bugs. Use strategy "heuristic" without an API key.
+name: fakegame
+title: Sample game (small run)
+modes: [smoke, exploratory]
+goals: [Select Level, Shop, Settings]   # smoke mode: these screens must open
+
+device:
+  type: fake
+  settle_seconds: 0
+  bugs: [missing_texture, free_purchase]
+
+budget:
+  max_minutes: 5
+  max_cost_usd: 0.20
+  max_steps: 120
+
+decision:
+  strategy: heuristic        # hierarchical | fast_only | vlm_every_step | heuristic | random
+  confidence_threshold: 0.3
+
+invariants:
+  - name: purchase_costs_coins
+    after_action: BUY
+    expr: "after.coins < before.coins or before.coins < 30"

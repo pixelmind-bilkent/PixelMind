@@ -1,0 +1,68 @@
+"""Perception for games with the PixelMind Bridge: the game says what is on screen, nothing is guessed.
+
+Produces the same ScreenState as the OCR pipeline, so the decision layers, guards and oracles do not change:
+- elements = the buttons the Bridge reports (label, exact box), minus covered and disabled ones;
+- texts    = every visible text;
+- counters = numbers parsed from texts, overridden by the game's real values read by reflection
+             (`Wallet.coins` -> `coins`), so the invariant oracle checks the truth, not an OCR reading;
+- signature = the open screens and the words on them, without digits.
+The raw Bridge reply is kept on the state as `state.bridge` for game plugins (the board, moves left).
+"""
+
+from __future__ import annotations
+
+import hashlib
+import re
+
+import numpy as np
+
+from ..types import Element, ScreenState
+from .state import frame_change, parse_counters
+
+
+def counter_name(key: str) -> str:
+    """'Wallet.m_Coins' -> 'coins', 'LevelData.MovesLeft' -> 'moves_left'."""
+    member = key.rsplit(".", 1)[-1]
+    member = re.sub(r"^(m_|_+|k_)", "", member)
+    member = re.sub(r"(?<=[a-z0-9])([A-Z])", r"_\1", member).lower()
+    return member
+
+
+class BridgePerception:
+    def __init__(self, device):
+        self.device = device
+
+    def describe(self, rgb: np.ndarray, step: int, previous: np.ndarray | None) -> ScreenState:
+        snap = self.device.observe()
+        ui = snap.get("ui", {})
+        h, w = rgb.shape[:2]
+        sx = w / ui["width"] if ui.get("width") else 1.0  # screenshot and screen size can differ (Retina)
+        sy = h / ui["height"] if ui.get("height") else 1.0
+        elements = []
+        for e in ui.get("elements", []):
+            if e["kind"] != "button" or not e.get("interactable", True) or e.get("covered_by"):
+                continue
+            x1, y1, x2, y2 = e["box"]
+            box = (int(x1 * sx), int(y1 * sy), int(x2 * sx), int(y2 * sy))
+            elements.append(Element(f"e{len(elements)}", "text", e["label"], box, 1.0))
+        texts = list(dict.fromkeys(ui.get("texts", [])))  # unique, in screen order
+        counters = parse_counters(texts)
+        for key, value in snap.get("state", {}).get("values", {}).items():
+            if isinstance(value, bool) or not isinstance(value, (int, float)):
+                continue
+            counters[counter_name(key)] = float(value)
+        words = sorted({re.sub(r"\d+", "#", t.lower()) for t in texts if len(t) > 1})
+        basis = "|".join(ui.get("screens", [])) + "||" + "|".join(words)
+        state = ScreenState(
+            step=step,
+            width=w,
+            height=h,
+            elements=elements,
+            texts=texts,
+            counters=counters,
+            signature=hashlib.sha1(basis.encode()).hexdigest()[:10],
+            change=frame_change(previous, rgb),
+        )
+        state.bridge = snap  # type: ignore[attr-defined]
+        state.bridge_scale = (sx, sy)  # type: ignore[attr-defined]
+        return state

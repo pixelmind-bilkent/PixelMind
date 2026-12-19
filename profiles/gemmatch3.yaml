@@ -1,0 +1,25 @@
+# Gem-Match3 (github.com/Rimaethon/Gem-Match3, CC BY-NC-ND 4.0) with the PixelMind Bridge package inside.
+# The game and our changes to it live outside this repo (~/Developer/GemMatch3); see docs/roadmap.md
+# ("Unity test game") for the clone, the patches and the build. Never commit the game here.
+# No OCR: the game reports its buttons, texts, counters and board through the Bridge; board moves go through
+# the adapter's IPixelMindSwipe (the game's own swipe event), buttons through uGUI pointer events.
+name: gemmatch3
+title: Gem-Match3 (Unity, PixelMind Bridge)
+game: unity_match3
+modes: [smoke, exploratory]
+
+device:
+  type: unity
+  bridge_port: 8790
+  settle_seconds: 0.4
+  app: ~/Developer/GemMatch3/Builds/GemMatch.app
+  # bugs: [crash_settings, free_coins]   # read by injected bugs (PIXELMIND_BUGS), once WP4 adds them
+
+budget:
+  max_minutes: 10
+  max_cost_usd: 0.20
+  max_steps: 200
+
+decision:
+  strategy: hierarchical
+  confidence_threshold: 0.3

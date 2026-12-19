@@ -1,0 +1,32 @@
+# Template for a real game on an emulator or device (adb must see it: `adb devices`).
+name: match3-smoke
+modes: [smoke, exploratory]
+goals: [Level 1, Settings]
+
+device:
+  type: android
+  package: com.example.match3      # the game's applicationId
+  apk: builds/match3.apk           # optional: installed before the run
+  settle_seconds: 0.6
+
+budget:
+  max_minutes: 10
+  max_cost_usd: 0.50
+  max_steps: 400
+
+decision:
+  strategy: hierarchical
+  fast: jev
+  fast_model: typesafe/jev-1.14
+  slow_model: qwen/qwen3-vl-30b-a3b-instruct
+  confidence_threshold: 0.3
+  stuck_after_steps: 8
+  seed: 42
+
+oracles:
+  freeze_seconds: 8
+  soft_lock_steps: 25
+
+invariants:
+  - name: coins_not_negative
+    expr: "coins >= 0"

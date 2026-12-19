@@ -1,0 +1,206 @@
+"""Test oracles: deterministic rules that decide what counts as a bug (FR-12 .. FR-17).
+
+Oracles run after every step on an `Observation`. To add one, subclass `Oracle` and register
+it in `make_oracles`; the agent core does not change (spec 2.2.4).
+"""
+
+from __future__ import annotations
+
+import re
+from abc import ABC, abstractmethod
+from collections import deque
+from dataclasses import dataclass, field
+
+import numpy as np
+
+from ..config import Invariant, OracleConfig
+from ..explore import ScreenGraph
+from ..types import Action, Finding, ScreenState
+
+STATIC = 0.002  # frame_change below this = "nothing happened"
+
+
+@dataclass
+class Observation:
+    step: int
+    state: ScreenState
+    frame: np.ndarray
+    action: Action | None  # the action taken just before this observation
+    prev_state: ScreenState | None
+    logs: list[str]
+    app_running: bool
+    now: float
+    graph: ScreenGraph
+    recent_signatures: deque = field(default_factory=lambda: deque(maxlen=50))
+
+
+class Oracle(ABC):
+    name = "oracle"
+
+    @abstractmethod
+    def observe(self, obs: Observation) -> list[Finding]: ...
+
+    def _finding(self, obs: Observation, severity, title: str, detail: str, logs=None) -> Finding:
+        return Finding(self.name, severity, title, detail, obs.step, obs.state.signature, log_excerpt=logs or [])
+
+
+class CrashOracle(Oracle):
+    """Crashes and ANRs from the device log and the process list (FR-12)."""
+
+    name = "crash"
+    CRASH = re.compile(r"FATAL EXCEPTION|Fatal signal|Native crash|CRASH:", re.IGNORECASE)
+    ANR = re.compile(r"\bANR in\b|isn't responding", re.IGNORECASE)
+
+    def observe(self, obs: Observation) -> list[Finding]:
+        out = []
+        crash_lines = [ln for ln in obs.logs if self.CRASH.search(ln)]
+        anr_lines = [ln for ln in obs.logs if self.ANR.search(ln)]
+        anr_on_screen = any(self.ANR.search(t) for t in obs.state.texts)
+        if crash_lines or not obs.app_running:
+            excerpt = crash_lines or obs.logs[-20:]
+            first = crash_lines[0] if crash_lines else "process is no longer running"
+            out.append(self._finding(obs, "critical", "App crashed", first, excerpt))
+        if anr_lines or anr_on_screen:
+            out.append(self._finding(obs, "critical", "Application Not Responding (ANR)",
+                                     (anr_lines or ["ANR dialog on screen"])[0], anr_lines))
+        return out
+
+
+class FreezeOracle(Oracle):
+    """Interface freeze: the screen does not change and does not respond to input (FR-10, FR-13).
+
+    A static screen alone is not a freeze (the player may just be thinking). We need inputs that
+    got no response, over some time, and preferably an input that is *known* to work on this screen.
+    """
+
+    name = "freeze"
+
+    def __init__(self, cfg: OracleConfig):
+        self.cfg = cfg
+        self.static_since: float | None = None
+        self.dead_inputs: list[Action] = []
+        self.reported = False
+
+    def observe(self, obs: Observation) -> list[Finding]:
+        if obs.state.change >= STATIC or not obs.app_running:
+            self.static_since, self.dead_inputs, self.reported = None, [], False
+            return []
+        if self.static_since is None:
+            self.static_since = obs.now
+        a = obs.action
+        # only inputs aimed at something we detected count: a tap on empty space is expected to do nothing
+        if a is not None and (a.kind == "back" or (a.kind in ("tap", "swipe") and a.target is not None)):
+            self.dead_inputs.append(a)
+        # input-response check: at least one dead input is known to have changed this screen before.
+        # Without it we cannot tell a freeze from tapping decorative labels, so we stay quiet
+        # (real hangs are still caught as ANRs by the crash oracle).
+        known_responsive = any((obs.state.signature, x.key) in obs.graph.responsive for x in self.dead_inputs)
+        enough = len(self.dead_inputs) >= self.cfg.freeze_min_inputs and known_responsive
+        if enough and obs.now - self.static_since >= self.cfg.freeze_seconds and not self.reported:
+            self.reported = True
+            tried = "; ".join(x.describe() for x in self.dead_inputs[-5:])
+            return [self._finding(obs, "critical", "Interface freeze",
+                                  f"Screen unchanged for {obs.now - self.static_since:.0f}s after "
+                                  f"{len(self.dead_inputs)} inputs ({tried})")]
+        return []
+
+
+class SoftLockOracle(Oracle):
+    """Logical soft lock: the game still responds, but the agent cannot leave a screen (FR-14)."""
+
+    name = "soft_lock"
+
+    def __init__(self, cfg: OracleConfig):
+        self.cfg = cfg
+
+    def observe(self, obs: Observation) -> list[Finding]:
+        window = list(obs.recent_signatures)[-self.cfg.soft_lock_steps :]
+        if len(window) < self.cfg.soft_lock_steps or not obs.app_running or len(set(window)) > 2:
+            return []
+        # Only a lock if every way out was tried here: Back and every detected element. Otherwise the
+        # agent may simply not have found the exit yet (e.g. random taps on empty space).
+        sig, g = obs.state.signature, obs.graph
+        tried_all = g.times_tried(sig, Action("back")) > 0 and all(
+            g.times_tried(sig, Action("tap", x=e.center[0], y=e.center[1], label=e.label)) > 0
+            for e in obs.state.elements
+        )
+        # ...and no action from these screens is known to lead anywhere else
+        trapped = set(window)
+        known_exit = any(dst not in trapped for (src, _), dsts in g.edges.items() if src in trapped for dst in dsts)
+        if not tried_all or known_exit:
+            return []
+        # The agent restarts the app after this finding, so it fires once per episode. Use one canonical
+        # signature for the trapped screens (e.g. "Sound ON"/"Sound OFF") so repeats are merged in the report.
+        texts = ", ".join(obs.state.texts[:5])
+        f = self._finding(obs, "major", "Soft lock",
+                          f"No way out of this screen after {len(window)} actions (screen: {texts})")
+        f.signature = min(set(window))
+        return [f]
+
+
+class RenderingOracle(Oracle):
+    """Missing textures (Unity draws broken shaders/materials magenta) and blank screens (FR-15)."""
+
+    name = "rendering"
+
+    def __init__(self, cfg: OracleConfig):
+        self.cfg = cfg
+        self.blank_run = 0
+
+    def observe(self, obs: Observation) -> list[Finding]:
+        f = obs.frame
+        out = []
+        r, g, b = f[..., 0].astype(int), f[..., 1].astype(int), f[..., 2].astype(int)
+        magenta = float(((r > 240) & (g < 25) & (b > 240)).mean())  # Unity's error shader is exactly #FF00FF
+        if magenta >= self.cfg.magenta_ratio:
+            out.append(self._finding(obs, "major", "Missing texture (magenta placeholder)",
+                                     f"{magenta:.1%} of the screen is pure magenta"))
+        if obs.app_running and f.std() < 3:
+            self.blank_run += 1
+            if self.blank_run == self.cfg.blank_steps:
+                out.append(self._finding(obs, "major", "Blank screen",
+                                         f"Screen has been a single color for {self.blank_run} steps"))
+        else:
+            self.blank_run = 0
+        return out
+
+
+class InvariantOracle(Oracle):
+    """Rules over counters read from the screen, e.g. coins must drop after a purchase (FR-16)."""
+
+    name = "invariant"
+
+    def __init__(self, invariants: list[Invariant]):
+        self.invariants = invariants
+
+    def observe(self, obs: Observation) -> list[Finding]:
+        out = []
+        for inv in self.invariants:
+            try:
+                if inv.after_action:
+                    if obs.prev_state is None or obs.action is None:
+                        continue
+                    if inv.after_action.lower() not in obs.action.label.lower():
+                        continue
+                    ns = {"before": _Ns(obs.prev_state.counters), "after": _Ns(obs.state.counters)}
+                else:
+                    ns = dict(obs.state.counters)
+                ok = eval(inv.expr, {"__builtins__": {}}, ns)
+            except (NameError, AttributeError, KeyError):
+                continue  # counter not on this screen
+            if not ok:
+                out.append(self._finding(obs, "major", f"Invariant violated: {inv.name}",
+                                         f"`{inv.expr}` is false. Counters: {obs.state.counters}"))
+        return out
+
+
+class _Ns:
+    def __init__(self, d: dict):
+        self.__dict__.update(d)
+
+
+def make_oracles(cfg: OracleConfig, invariants: list[Invariant]) -> list[Oracle]:
+    return [CrashOracle(), FreezeOracle(cfg), SoftLockOracle(cfg), RenderingOracle(cfg), InvariantOracle(invariants)]
+
+
+__all__ = ["Observation", "Oracle", "make_oracles"]
