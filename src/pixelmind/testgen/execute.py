@@ -45,6 +45,11 @@ class CaseResult:
 
 # ---- looking at the game ----------------------------------------------------------------------------------------
 
+# Not pressed by rule-based cases or on the way to a button, even in a test build: money, ads, and anything that
+# spends a resource.
+UNSAFE_LABEL = re.compile(r"\b(buy|purchase|pay|ads?|watch|rate|store|shop|booster|coins?|hearts?|lives|spin|"
+                          r"bundle|play on|continue)\b", re.IGNORECASE)
+
 # Words that name the kind of control, not which one: "Settings Opener" in code is "Settings Button" on screen.
 GENERIC_WORDS = {"button", "btn", "opener", "closer", "open", "close", "toggle", "panel", "bar", "icon", "the"}
 
@@ -56,7 +61,8 @@ def _words(text: str) -> set[str]:
 
 def find_button(ui: dict, label: str) -> dict | None:
     """Exact label first, then a label that contains it, then the last part of the path ('Canvas/Home/Play'),
-    then the label's meaningful words all inside the button's label or path name."""
+    then the label's meaningful words all inside the button's label or path name, then inside the name of the
+    button and its parent ('Music Setting/Button' is the code's 'Music' button)."""
     want = label.strip().lower()
     buttons = [e for e in ui.get("elements", [])
                if e.get("kind") == "button" and e.get("interactable", True) and not e.get("covered_by")]
@@ -64,7 +70,9 @@ def find_button(ui: dict, label: str) -> dict | None:
                  lambda e: want in (e.get("label") or "").lower(),
                  lambda e: want.replace(" ", "") in e.get("path", "").rsplit("/", 1)[-1].lower().replace(" ", ""),
                  lambda e: bool(_words(label)) and _words(label) <= _words(
-                     (e.get("label") or "") + " " + e.get("path", "").rsplit("/", 1)[-1])):
+                     (e.get("label") or "") + " " + e.get("path", "").rsplit("/", 1)[-1]),
+                 lambda e: bool(_words(label)) and _words(label) <= _words(
+                     " ".join(e.get("path", "").rsplit("/", 2)[-2:]))):
         hit = next((e for e in buttons if test(e)), None)
         if hit:
             return hit
@@ -204,18 +212,41 @@ class CaseRunner:
                 raise StepFailed("no board on screen" if not board else f"board still busy after {timeout_s:.0f}s")
             time.sleep(0.25)
 
-    def step(self, s: dict, first: bool = False) -> str:
+    def _open_the_way(self, label: str, ui: dict, hint: set[str]) -> tuple[dict | None, dict, str]:
+        """The button is not on this screen. The class it comes from often names the panel it lives in
+        (SettingsCanvasManager.soundToggle), so press a button on screen that shares a word with that class and
+        look again. At most two tries. A button with a spending word is left alone."""
+        def name(e: dict) -> str:
+            return (e.get("label") or "") + " " + e.get("path", "").rsplit("/", 1)[-1]
+
+        openers = [e for e in ui.get("elements", [])
+                   if e.get("kind") == "button" and e.get("interactable", True) and not e.get("covered_by")
+                   and _words(name(e)) & hint and not UNSAFE_LABEL.search(name(e))]
+        openers.sort(key=lambda e: -len(_words(name(e)) & hint))
+        for e in openers[:2]:
+            x1, y1, x2, y2 = e["box"]
+            self.device.tap((x1 + x2) // 2, (y1 + y2) // 2)
+            time.sleep(max(self.settle_s, 0.05))
+            ui = self._observe().get("ui", {})
+            hit = find_button(ui, label)
+            if hit is not None and hit.get("path") != e.get("path"):
+                return hit, ui, f"tap '{e.get('label')}' to reach it, "
+        return None, ui, ""
+
+    def step(self, s: dict, first: bool = False, hint: set[str] | None = None) -> str:
         action, arg = s["action"], s.get("arg")
         if action == "tap_label":
             ui = self._observe().get("ui", {})
-            hit = find_button(ui, str(arg))
+            hit, way = find_button(ui, str(arg)), ""
+            if hit is None and hint:
+                hit, ui, way = self._open_the_way(str(arg), ui, hint)
             if hit is None:
                 labels = [e.get("label") for e in ui.get("elements", []) if e.get("kind") == "button"]
                 msg = f"no button '{arg}' on screen (buttons: {', '.join(map(str, labels)) or 'none'})"
                 raise Blocked(msg) if first else StepFailed(msg)
             x1, y1, x2, y2 = hit["box"]
             self.device.tap((x1 + x2) // 2, (y1 + y2) // 2)
-            done = f"tap '{hit.get('label')}'"
+            done = f"{way}tap '{hit.get('label')}'"
         elif action == "swipe_board":
             board = self._ready_board()
             move = find_swap(board) if arg in (None, "auto") else _swipe_arg(arg)
@@ -246,8 +277,9 @@ class CaseRunner:
             keys = [e["state"] for e in case["expect"] if "state" in e]
             before = dict(self._settled(keys).get("state", {}).get("values", {}))
             steps = case["steps"]
+            hint = _words(case.get("source", "").split("->")[0])
             for i, s in enumerate(steps):
-                res.steps.append(self.step(s, first=i == 0))
+                res.steps.append(self.step(s, first=i == 0, hint=hint))
                 if i < len(steps) - 1:
                     for k, v in self._settled(keys).get("state", {}).get("values", {}).items():
                         before.setdefault(k, v)

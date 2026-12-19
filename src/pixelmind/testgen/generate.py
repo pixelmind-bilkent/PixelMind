@@ -15,7 +15,7 @@ import os
 import re
 
 from ..decision.base import post_json
-from .execute import _words
+from .execute import UNSAFE_LABEL, _words
 from .extract import CodeSummary
 from .schema import ACTIONS, STATE_OPS, TEXT_OPS, validate_cases
 
@@ -99,9 +99,10 @@ def _slug(text: str) -> str:
 
 # Real move counters only: "_moveCount", "MovesLeft", "remainingMoves"; not "_moveUpTime" or "_buttonMoveAmount".
 MOVE_COUNTER = re.compile(r"^(remaining_?)?moves?_?(count|left|s)?$|^moves?_?remaining$", re.IGNORECASE)
-# Never pressed by rule-based cases, even in a test build: money, ads, and anything that spends a resource.
-UNSAFE_LABEL = re.compile(r"\b(buy|purchase|pay|ads?|watch|rate|store|shop|booster|coins?|hearts?|lives|spin|"
-                          r"bundle|play on|continue)\b", re.IGNORECASE)
+# The class can say what the label does not: InGamePowerUpPanel.jesterHatShuffleButton spends a power-up.
+UNSAFE_CLASS = re.compile(r"power_?up|booster|purchase|shop|store|bundle", re.IGNORECASE)
+# Buttons of these classes are only on screen inside a level.
+IN_LEVEL_CLASS = re.compile(r"^(InGame|Gameplay|Hud)", re.IGNORECASE)
 
 
 def generate_offline(summary: CodeSummary, n: int = 10, level_path: list[str] | None = None,
@@ -126,12 +127,14 @@ def generate_offline(summary: CodeSummary, n: int = 10, level_path: list[str] | 
         # Same meaningful words = same button on screen: "Settings Closer" would press "Settings Button" again
         # and pass without testing the close button. "Button" alone says nothing.
         words = frozenset(_words(label))
-        if UNSAFE_LABEL.search(label) or not words or words in seen:
+        if UNSAFE_LABEL.search(label) or UNSAFE_CLASS.search(b["class"]) or not words or words in seen:
             continue
         seen.add(words)
+        # The level needs a few seconds before its buttons take a tap (the board slides in first).
+        before = [*to_level, {"action": "wait", "arg": 4}] if IN_LEVEL_CLASS.match(b["class"]) else []
         cases.append({"id": f"open-{_slug(label)}", "title": f"Pressing '{label}' does not crash the game",
                       "source": f"{b['class']}.{b['field']} -> {b['handler'] or '?'}",
-                      "steps": [{"action": "tap_label", "arg": label}, {"action": "wait", "arg": 1},
+                      "steps": [*before, {"action": "tap_label", "arg": label}, {"action": "wait", "arg": 1},
                                 {"action": "back"}],
                       "expect": []})
     good, _ = validate_cases(cases[:n])

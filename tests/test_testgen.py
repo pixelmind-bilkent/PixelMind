@@ -228,3 +228,52 @@ def test_offline_rules_pick_real_move_counters_and_skip_spending():
     assert [c["source"] for c in swaps] == ["InGameUIManager._moveCount", "LevelData.MovesLeft"]
     assert [s["arg"] for s in swaps[0]["steps"][:2]] == ["Level 1", "Play"]
     assert [c["id"] for c in cases if c["id"].startswith("open")] == ["open-settings-opener"]
+
+
+def test_button_is_found_by_the_name_of_its_parent():
+    """Gem-Match3: the level's music button is an object called 'Button' under 'Music Setting'."""
+    ui = {"elements": [
+        {"kind": "button", "label": "Button", "path": "UI/Settings Panel/Exit Button/Button", "box": [0, 0, 2, 2]},
+        {"kind": "button", "label": "Button", "path": "UI/Settings Panel/Music Setting/Button", "box": [0, 0, 2, 2]},
+        {"kind": "button", "label": "On", "path": "UI/Sound Setting/Slider Settings Button", "box": [0, 0, 2, 2]}]}
+    assert find_button(ui, "Music")["path"].endswith("Music Setting/Button")
+    assert find_button(ui, "Sound Toggle")["path"].endswith("Slider Settings Button")
+    assert find_button(ui, "Leaderboard") is None
+
+
+def test_case_opens_the_screen_its_button_lives_in(tmp_path):
+    """The class in 'source' names the screen. Without that hint the case stays blocked, as before."""
+    cases = [{"id": "back-with-hint", "title": "Back", "source": "PlayScreen._backButton -> OnBack",
+              "steps": [{"action": "tap_label", "arg": "Back"}], "expect": []},
+             {"id": "back-without-hint", "title": "Back",
+              "steps": [{"action": "tap_label", "arg": "Back"}], "expect": []},
+             {"id": "no-way-through-the-shop", "title": "Buy", "source": "ShopScreen._buyGem -> Buy",
+              "steps": [{"action": "tap_label", "arg": "BUY GEM"}], "expect": []}]
+    bridge = FakeBridge()
+    device = UnityBridgeDevice(port=bridge.port)
+    try:
+        device.start_app()
+        _, results = run_cases(device, cases, out_root=str(tmp_path), settle_s=0)
+    finally:
+        device.close()
+        bridge.close()
+    by_id = {r.id: r for r in results}
+    assert by_id["back-with-hint"].status == "pass", by_id["back-with-hint"].reason
+    assert by_id["back-with-hint"].steps == ["tap 'Play' to reach it, tap 'Back'"]
+    assert by_id["back-without-hint"].status == "blocked"
+    assert by_id["no-way-through-the-shop"].status == "blocked"  # 'Shop' has a spending word: not pressed
+    assert bridge.game.gems == 0
+
+
+def test_offline_rules_know_level_buttons_and_power_ups():
+    from pixelmind.testgen.extract import ClassInfo, CodeSummary
+
+    summary = CodeSummary("x", 1, [
+        ClassInfo("InGameSettingsButton", "a.cs", buttons=["_musicButton"]),
+        ClassInfo("InGamePowerUpPanel", "b.cs", buttons=["jesterHatShuffleButton"]),
+        ClassInfo("SettingsCanvasManager", "c.cs", buttons=["soundToggle"]),
+    ])
+    cases = {c["id"]: c for c in gen.generate_offline(summary, level_path=["Level 1", "Play"])}
+    assert set(cases) == {"open-music", "open-sound-toggle"}  # the power-up button spends a resource
+    assert [s.get("arg") for s in cases["open-music"]["steps"][:4]] == ["Level 1", "Play", 4, "Music"]
+    assert cases["open-sound-toggle"]["steps"][0]["arg"] == "Sound Toggle"
