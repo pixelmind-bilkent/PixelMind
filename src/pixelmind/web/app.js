@@ -1,6 +1,6 @@
 // PixelMind console: polls /api/live and draws the current moment.
 const $ = (id) => document.getElementById(id);
-const LAYER = { fast: "Jev", slow: "Qwen-VL", heuristic: "Solver", random: "Random", system: "System" };
+const LAYER = { fast: "Jev", slow: "Qwen-VL", heuristic: "Rules", random: "Random", system: "System" };
 const THRESHOLD = 0.3;
 const MAX_COUNTERS_SHOWN = 12;
 // Board cells are drawn in the colour the game names ("red", "Blue Item"); other kinds get a stable hue.
