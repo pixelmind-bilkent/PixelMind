@@ -15,6 +15,7 @@ import os
 import re
 
 from ..decision.base import post_json
+from .execute import _words
 from .extract import CodeSummary
 from .schema import ACTIONS, STATE_OPS, TEXT_OPS, validate_cases
 
@@ -96,27 +97,42 @@ def _slug(text: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")[:50] or "case"
 
 
-def generate_offline(summary: CodeSummary, n: int = 10) -> list[dict]:
+# Real move counters only: "_moveCount", "MovesLeft", "remainingMoves"; not "_moveUpTime" or "_buttonMoveAmount".
+MOVE_COUNTER = re.compile(r"^(remaining_?)?moves?_?(count|left|s)?$|^moves?_?remaining$", re.IGNORECASE)
+# Never pressed by rule-based cases, even in a test build: money, ads, and anything that spends a resource.
+UNSAFE_LABEL = re.compile(r"\b(buy|purchase|pay|ads?|watch|rate|store|shop|booster|coins?|hearts?|lives|spin|"
+                          r"bundle|play on|continue)\b", re.IGNORECASE)
+
+
+def generate_offline(summary: CodeSummary, n: int = 10, level_path: list[str] | None = None,
+                     max_swaps: int = 2) -> list[dict]:
+    """level_path = the buttons that open a level from the first screen, e.g. ["Level 1", "Play"]."""
+    to_level = [{"action": "tap_label", "arg": label} for label in (level_path or ["Play"])]
     cases: list[dict] = []
-    for c in summary.counters:
-        member = c.rsplit(".", 1)[-1].lower()
-        if "move" in member and len(cases) < n:
-            # a swap must use exactly one move: catches "move not counted" and double counting
-            cases.append({"id": f"swap-uses-move-{_slug(c)}", "title": f"A board swap changes {c}",
-                          "source": c,
-                          "steps": [{"action": "tap_label", "arg": "Play"}, {"action": "wait", "arg": 1},
-                                    {"action": "swipe_board", "arg": "auto"}, {"action": "wait", "arg": 1}],
-                          "expect": [{"state": c, "op": "changes"}]})
+    movers = [c for c in summary.counters if MOVE_COUNTER.match(re.sub(r"^(m_|_+)", "", c.rsplit(".", 1)[-1]))]
+    movers.sort(key=lambda c: ("Manager" not in c.split(".")[0], c))  # the game's own logic before UI mirrors
+    for c in movers[:max_swaps]:
+        # a swap must use a move: catches "move not counted" (decreases does not check by how much)
+        cases.append({"id": f"swap-uses-move-{_slug(c)}", "title": f"A board swap uses a move ({c})",
+                      "source": c,
+                      "steps": [*to_level, {"action": "wait", "arg": 2}, {"action": "swipe_board", "arg": "auto"},
+                                {"action": "wait", "arg": 2}],
+                      "expect": [{"state": c, "op": "decreases"}]})
+    seen = set()
     for b in summary.buttons:
         if len(cases) >= n:
             break
         label = b["label"]
-        if re.search(r"\b(buy|purchase|pay|ad|ads|watch|rate|store)\b", label, re.IGNORECASE):
-            continue  # never press money or ad buttons blindly, even in a test build
+        # Same meaningful words = same button on screen: "Settings Closer" would press "Settings Button" again
+        # and pass without testing the close button. "Button" alone says nothing.
+        words = frozenset(_words(label))
+        if UNSAFE_LABEL.search(label) or not words or words in seen:
+            continue
+        seen.add(words)
         cases.append({"id": f"open-{_slug(label)}", "title": f"Pressing '{label}' does not crash the game",
                       "source": f"{b['class']}.{b['field']} -> {b['handler'] or '?'}",
                       "steps": [{"action": "tap_label", "arg": label}, {"action": "wait", "arg": 1},
                                 {"action": "back"}],
                       "expect": []})
-    good, _ = validate_cases(cases)
+    good, _ = validate_cases(cases[:n])
     return good

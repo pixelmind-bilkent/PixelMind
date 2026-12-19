@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import time
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -26,11 +27,15 @@ class StepFailed(Exception):
     pass
 
 
+class Blocked(StepFailed):
+    """The case could not start: its first button is not on the first screen. A broken test, not a game bug."""
+
+
 @dataclass
 class CaseResult:
     id: str
     title: str
-    status: str = "pass"  # pass | fail | error
+    status: str = "pass"  # pass | fail | blocked (could not start) | error
     reason: str = ""
     steps: list[str] = field(default_factory=list)
     checks: list[dict] = field(default_factory=list)
@@ -40,14 +45,26 @@ class CaseResult:
 
 # ---- looking at the game ----------------------------------------------------------------------------------------
 
+# Words that name the kind of control, not which one: "Settings Opener" in code is "Settings Button" on screen.
+GENERIC_WORDS = {"button", "btn", "opener", "closer", "open", "close", "toggle", "panel", "bar", "icon", "the"}
+
+
+def _words(text: str) -> set[str]:
+    return {w for w in re.findall(r"[a-z0-9]+", re.sub(r"(?<=[a-z])([A-Z])", r" \1", text).lower())
+            if w not in GENERIC_WORDS}
+
+
 def find_button(ui: dict, label: str) -> dict | None:
-    """Exact label first, then a label that contains it, then the last part of the path ('Canvas/Home/Play')."""
+    """Exact label first, then a label that contains it, then the last part of the path ('Canvas/Home/Play'),
+    then the label's meaningful words all inside the button's label or path name."""
     want = label.strip().lower()
     buttons = [e for e in ui.get("elements", [])
                if e.get("kind") == "button" and e.get("interactable", True) and not e.get("covered_by")]
     for test in (lambda e: (e.get("label") or "").strip().lower() == want,
                  lambda e: want in (e.get("label") or "").lower(),
-                 lambda e: want.replace(" ", "") in e.get("path", "").rsplit("/", 1)[-1].lower().replace(" ", "")):
+                 lambda e: want.replace(" ", "") in e.get("path", "").rsplit("/", 1)[-1].lower().replace(" ", ""),
+                 lambda e: bool(_words(label)) and _words(label) <= _words(
+                     (e.get("label") or "") + " " + e.get("path", "").rsplit("/", 1)[-1])):
         hit = next((e for e in buttons if test(e)), None)
         if hit:
             return hit
@@ -156,6 +173,26 @@ class CaseRunner:
         time.sleep(self.settle_s)
         self.device.read_new_logs()  # logs from before this case belong to someone else
 
+    def _settled(self, keys: list[str], gap_s: float = 0.6, timeout_s: float = 6.0) -> dict:
+        """Observe until the values the case checks stop changing (two reads `gap_s` apart agree). Only those
+        keys: timers and animation counters elsewhere in the state never settle."""
+        snap = self._observe()
+        if not keys:
+            return snap
+        end = time.monotonic() + timeout_s
+
+        def pick(sn: dict) -> list:
+            values = sn.get("state", {}).get("values", {})
+            return [values.get(resolve_key(values, k) or "") for k in keys]
+
+        while time.monotonic() < end:
+            time.sleep(gap_s if self.settle_s else 0)
+            nxt = self._observe()
+            if pick(nxt) == pick(snap):
+                return nxt
+            snap = nxt
+        return snap
+
     def _ready_board(self, timeout_s: float = 5.0) -> dict:
         """The board once the game accepts input: a swap during a cascade or popup is refused by the game."""
         end = time.monotonic() + timeout_s
@@ -167,14 +204,15 @@ class CaseRunner:
                 raise StepFailed("no board on screen" if not board else f"board still busy after {timeout_s:.0f}s")
             time.sleep(0.25)
 
-    def step(self, s: dict) -> str:
+    def step(self, s: dict, first: bool = False) -> str:
         action, arg = s["action"], s.get("arg")
         if action == "tap_label":
             ui = self._observe().get("ui", {})
             hit = find_button(ui, str(arg))
             if hit is None:
                 labels = [e.get("label") for e in ui.get("elements", []) if e.get("kind") == "button"]
-                raise StepFailed(f"no button '{arg}' on screen (buttons: {', '.join(map(str, labels)) or 'none'})")
+                msg = f"no button '{arg}' on screen (buttons: {', '.join(map(str, labels)) or 'none'})"
+                raise Blocked(msg) if first else StepFailed(msg)
             x1, y1, x2, y2 = hit["box"]
             self.device.tap((x1 + x2) // 2, (y1 + y2) // 2)
             done = f"tap '{hit.get('label')}'"
@@ -202,22 +240,26 @@ class CaseRunner:
         t0 = time.monotonic()
         try:
             self._reset()
-            # Baseline = the first value seen for each key, not only the values on the first screen: the Bridge
-            # reports active objects only, so LevelManager._moveCount appears once the level scene is open.
-            before = dict(self._observe().get("state", {}).get("values", {}))
+            # Baseline = the first *settled* value seen for each key, not only the values on the first screen:
+            # the Bridge reports active objects only, so LevelManager._moveCount appears once the level scene is
+            # open, and while the scene loads it passes through defaults (0, 20) before the level's real 30.
+            keys = [e["state"] for e in case["expect"] if "state" in e]
+            before = dict(self._settled(keys).get("state", {}).get("values", {}))
             steps = case["steps"]
             for i, s in enumerate(steps):
-                res.steps.append(self.step(s))
+                res.steps.append(self.step(s, first=i == 0))
                 if i < len(steps) - 1:
-                    for k, v in self._observe().get("state", {}).get("values", {}).items():
+                    for k, v in self._settled(keys).get("state", {}).get("values", {}).items():
                         before.setdefault(k, v)
-            snap = self._observe()
+            snap = self._settled(keys)
             after = snap.get("state", {}).get("values", {})
             texts = snap.get("ui", {}).get("texts", [])
             res.checks = [check(e, before, after, texts) for e in case["expect"]]
             failed = [c for c in res.checks if not c["ok"]]
             if failed:
                 res.status, res.reason = "fail", "; ".join(_describe(c) for c in failed)
+        except Blocked as e:
+            res.status, res.reason = "blocked", str(e)
         except StepFailed as e:
             res.status, res.reason = "fail", str(e)
         except Exception as e:
@@ -255,11 +297,16 @@ def run_cases(device, cases: list[dict], out_root: str = "runs", name: str = "te
     return out, results
 
 
+def _counts(results: list[CaseResult]) -> dict[str, int]:
+    return {k: sum(r.status == k for r in results) for k in ("pass", "fail", "blocked", "error")}
+
+
 def write_report(out: Path, name: str, results: list[CaseResult]) -> None:
     (out / "results.json").write_text(json.dumps([asdict(r) for r in results], indent=2, ensure_ascii=False))
     passed = sum(r.status == "pass" for r in results)
     lines = [f"# PixelMind test cases: {name}", "",
-             f"- Result: **{passed}/{len(results)} passed**",
+             f"- Result: **{passed}/{len(results)} passed**"
+             + "".join(f", {k} {v}" for k, v in _counts(results).items() if k != "pass" and v),
              f"- Duration: {sum(r.duration_s for r in results):.0f}s", "",
              "| Case | Result | Why |", "|---|---|---|"]
     for r in results:
@@ -277,12 +324,11 @@ def write_report(out: Path, name: str, results: list[CaseResult]) -> None:
         if r.status == "pass":
             cases.append(f"  <testcase {attr}/>")
         else:
-            tag = "failure" if r.status == "fail" else "error"
+            tag = {"fail": "failure", "blocked": "skipped"}.get(r.status, "error")
             body = escape("\n".join([r.reason, "", *r.steps, *r.logs]))
             cases.append(f'  <testcase {attr}><{tag} message="{escape(r.reason[:200], {chr(34): "&quot;"})}">'
                          f"{body}</{tag}></testcase>")
-    fails = sum(r.status == "fail" for r in results)
-    errors = sum(r.status == "error" for r in results)
+    n = _counts(results)
     (out / "junit.xml").write_text(
         f'<?xml version="1.0" encoding="UTF-8"?>\n<testsuite name="pixelmind.{escape(name)}" '
-        f'tests="{len(results)}" failures="{fails}" errors="{errors}">\n' + "\n".join(cases) + "\n</testsuite>\n")
+        f'tests="{len(results)}" failures="{n["fail"]}" errors="{n["error"]}" skipped="{n["blocked"]}">\n' + "\n".join(cases) + "\n</testsuite>\n")
