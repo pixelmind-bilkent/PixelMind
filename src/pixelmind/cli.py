@@ -153,7 +153,9 @@ def cmd_testgen(args: argparse.Namespace) -> int:
     if args.tg == "generate":
         summary = testgen.scan_project(args.project)
         if args.offline:
-            cases, info = testgen.generate_offline(summary, args.n), {"model": "offline rules", "cost_usd": 0}
+            level_path = [p.strip() for p in args.level_path.split(",") if p.strip()]
+            cases = testgen.generate_offline(summary, args.n, level_path=level_path)
+            info = {"model": "offline rules", "cost_usd": 0}
         else:
             cases, info = testgen.generate_llm(summary, args.n, model=args.model)
         Path(args.out).write_text(json.dumps(cases, indent=2, ensure_ascii=False) + "\n")
@@ -185,11 +187,12 @@ def cmd_testgen(args: argparse.Namespace) -> int:
     finally:
         device.close()
     passed = sum(r.status == "pass" for r in results)
-    print(f"\n{passed}/{len(results)} passed. Report: {out / 'report.md'}")
+    blocked = sum(r.status == "blocked" for r in results)
+    print(f"\n{passed}/{len(results)} passed, {blocked} blocked. Report: {out / 'report.md'}")
     for r in results:
         if r.status != "pass":
             print(f"  [{r.status}] {r.id}: {r.reason}")
-    return 0 if passed == len(results) else 1
+    return 0 if passed + blocked == len(results) else 1
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -233,6 +236,8 @@ def main(argv: list[str] | None = None) -> int:
     gen.add_argument("-n", type=int, default=10)
     gen.add_argument("--model", default="qwen/qwen3-vl-30b-a3b-instruct")
     gen.add_argument("--offline", action="store_true", help="rule-based, no OpenRouter key needed")
+    gen.add_argument("--level-path", default="Play",
+                     help="offline: buttons that open a level from the first screen, comma-separated")
     tr = tgs.add_parser("run", help="run test cases through the PixelMind Bridge")
     tr.add_argument("cases")
     tr.add_argument("--profile", help="take port, app and bugs from a profile, e.g. profiles/gemmatch3.yaml")

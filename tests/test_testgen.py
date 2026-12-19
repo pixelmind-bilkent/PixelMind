@@ -106,6 +106,8 @@ def test_find_button_and_swap():
     assert find_button(ui, "buy gem")["path"] == "Canvas/Shop/Buy"
     assert find_button(ui, "Settings")["path"] == "Canvas/Home/SettingsButton"
     assert find_button(ui, "Play") is None  # covered
+    assert find_button(ui, "Settings Opener")["path"] == "Canvas/Home/SettingsButton"  # code name vs screen name
+    assert find_button(ui, "Music Toggle") is None
     board = {"rows": 2, "cols": 4, "cells": [["red", "red", "blue", "red"], ["blue", "green", "red", "green"]]}
     assert find_swap(board) == (0, 2, 0, 1)
     assert find_swap({"rows": 1, "cols": 3, "cells": [["red", "special:tnt", "red"]]}) is None
@@ -123,14 +125,17 @@ CASES = [
      "steps": [{"action": "tap_label", "arg": "Settings"}, {"action": "wait", "arg": 0}], "expect": []},
     {"id": "missing-button", "title": "A button that is not there",
      "steps": [{"action": "tap_label", "arg": "Leaderboard"}], "expect": []},
+    {"id": "missing-later", "title": "A button missing after the first step is a failure",
+     "steps": [{"action": "tap_label", "arg": "Shop"}, {"action": "tap_label", "arg": "Leaderboard"}], "expect": []},
 ]
 
 
 @pytest.mark.parametrize("bugs,expected", [
     ([], {"swap-uses-move": "pass", "buy-costs-coins": "pass", "settings-opens": "pass",
-          "missing-button": "fail"}),
+          "missing-button": "blocked", "missing-later": "fail"}),
     (["free_purchase", "settings_exception"], {"swap-uses-move": "pass", "buy-costs-coins": "fail",
-                                               "settings-opens": "fail", "missing-button": "fail"}),
+                                               "settings-opens": "fail", "missing-button": "blocked",
+                                               "missing-later": "fail"}),
 ])
 def test_cases_run_through_the_bridge(tmp_path, bugs, expected):
     bridge = FakeBridge(bugs=bugs)
@@ -149,9 +154,10 @@ def test_cases_run_through_the_bridge(tmp_path, bugs, expected):
         assert "game crashed" in by_id["settings-opens"].reason
     assert "no button 'Leaderboard'" in by_id["missing-button"].reason
     report = (out / "report.md").read_text()
-    assert f"{list(expected.values()).count('pass')}/4 passed" in report
-    assert (out / "junit.xml").read_text().count("<testcase") == 4
-    assert len(json.loads((out / "results.json").read_text())) == 4
+    assert f"{list(expected.values()).count('pass')}/5 passed" in report and "blocked 1" in report
+    junit = (out / "junit.xml").read_text()
+    assert junit.count("<testcase") == 5 and 'skipped="1"' in junit and "<skipped " in junit
+    assert len(json.loads((out / "results.json").read_text())) == 5
 
 
 def test_baseline_is_the_first_value_seen(tmp_path):
@@ -205,3 +211,19 @@ def test_swap_waits_for_the_board_to_settle():
     dev = Dev()
     assert CaseRunner(dev, settle_s=0).step({"action": "swipe_board", "arg": "auto"}) == "swap (0,2) with (0,3)"
     assert dev.swipes == [(30, 10, 40, 10)]
+
+
+def test_offline_rules_pick_real_move_counters_and_skip_spending():
+    from pixelmind.testgen.extract import ClassInfo, CodeSummary
+
+    summary = CodeSummary("x", 1, [
+        ClassInfo("GeneratorItemAction", "a.cs", counters=["GeneratorItemAction._moveUpTime"]),
+        ClassInfo("InGameUIManager", "b.cs", counters=["InGameUIManager._moveCount"]),
+        ClassInfo("LevelData", "c.cs", counters=["LevelData.MovesLeft"]),
+        ClassInfo("Panel", "d.cs", buttons=["buyButton", "boosterButton", "button", "_settingsOpener"]),
+    ])
+    cases = gen.generate_offline(summary, level_path=["Level 1", "Play"])
+    swaps = [c for c in cases if c["id"].startswith("swap")]
+    assert [c["source"] for c in swaps] == ["InGameUIManager._moveCount", "LevelData.MovesLeft"]
+    assert [s["arg"] for s in swaps[0]["steps"][:2]] == ["Level 1", "Play"]
+    assert [c["id"] for c in cases if c["id"].startswith("open")] == ["open-settings-opener"]
