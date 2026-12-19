@@ -1,0 +1,58 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/pixelmind-bilkent/PixelMind/docs/testcase.schema.json",
+  "title": "PixelMind test case (WP2)",
+  "description": "A test case derived from a Unity game's C# code and run through the PixelMind Bridge. A file holds a list of these. Mirrored in src/pixelmind/testgen/schema.py: change both together.",
+  "type": "object",
+  "required": ["id", "title", "steps", "expect"],
+  "additionalProperties": false,
+  "properties": {
+    "id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"},
+    "title": {"type": "string", "minLength": 1, "maxLength": 200},
+    "source": {"type": "string", "description": "Where in the code the case comes from, e.g. 'HomeMenu._playButton -> OnPlay'."},
+    "steps": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 30,
+      "items": {
+        "type": "object",
+        "required": ["action"],
+        "additionalProperties": false,
+        "properties": {
+          "action": {"enum": ["tap_label", "swipe_board", "wait", "back"]},
+          "arg": {
+            "type": ["string", "number", "null"],
+            "description": "tap_label: button label or path part (case-insensitive). swipe_board: 'auto' (a legal match) or 'row col dRow dCol'. wait: seconds. back: unused."
+          }
+        }
+      }
+    },
+    "expect": {
+      "type": "array",
+      "description": "Checked after the last step against the state before the first step. Every case also fails on a CRASH log or a frozen game.",
+      "items": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": ["state", "op"],
+            "additionalProperties": false,
+            "properties": {
+              "state": {"type": "string", "description": "A Bridge state key, 'Type.field', e.g. 'LevelManager._moveCount'."},
+              "op": {"enum": ["increases", "decreases", "unchanged", "changes", "equals", "at_least", "at_most"]},
+              "value": {"type": ["number", "boolean", "string"]}
+            }
+          },
+          {
+            "type": "object",
+            "required": ["text", "op"],
+            "additionalProperties": false,
+            "properties": {
+              "text": {"type": "string", "description": "Text on screen (case-insensitive substring)."},
+              "op": {"enum": ["visible", "absent"]}
+            }
+          }
+        ]
+      }
+    }
+  }
+}

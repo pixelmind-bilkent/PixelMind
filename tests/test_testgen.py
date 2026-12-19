@@ -1,0 +1,154 @@
+"""WP2: test cases from code. Extractor on our own C# fixture, schema, generators, executor on the fake Bridge."""
+
+import json
+import sys
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).parent))
+from fake_bridge import FakeBridge
+
+from pixelmind.device.unity import UnityBridgeDevice
+from pixelmind.testgen import generate as gen
+from pixelmind.testgen.execute import find_button, find_swap, resolve_key, run_cases
+from pixelmind.testgen.extract import button_label, scan_project, scan_source
+from pixelmind.testgen.schema import ACTIONS, STATE_OPS, TEXT_OPS, validate_cases
+
+FIXTURE = Path(__file__).parent / "fixtures" / "unity_project"
+SCHEMA = Path(__file__).parent.parent / "docs" / "testcase.schema.json"
+
+
+# ---- 2.1 extractor ----------------------------------------------------------------------------------------------
+
+def test_scan_finds_buttons_handlers_events_counters():
+    s = scan_project(FIXTURE)
+    assert s.files == 3  # Plugins/ is skipped
+    buttons = {b["field"]: b for b in s.buttons}
+    assert set(buttons) == {"_playButton", "m_settingsBtn", "shopButton"}  # not the commented-out one
+    assert buttons["_playButton"]["label"] == "Play" and buttons["_playButton"]["handler"] == "OnPlay"
+    assert buttons["m_settingsBtn"]["handler"] == "lambda"
+    assert {"GameEvents.LevelStarted", "GameEvents.MoveMade", "OnCoinsChanged"} <= set(s.events)
+    assert "GameEvents.NotAnEvent" not in s.events  # was inside a string
+    assert {"LevelManager._moveCount", "Wallet.m_Coins", "Wallet._gems"} <= set(s.counters)
+    assert "Wallet._musicVolume" not in s.counters
+    assert not any(k.startswith("Tween.") for k in s.counters)
+    assert [c.name for c in s.classes if c.clickable] == ["TileView"]
+
+
+def test_button_labels():
+    assert button_label("_playButton") == "Play"
+    assert button_label("m_settingsBtn") == "Settings"
+    assert button_label("buyGemButton") == "Buy Gem"
+
+
+def test_listener_without_field_declares_a_button():
+    src = "class A { void Start() { GetComponent<Button>(); closeBtn.onClick.AddListener(Close); } }"
+    assert scan_source(src)[0].handlers == {"closeBtn": "Close"}
+
+
+# ---- 2.2 schema and generators ----------------------------------------------------------------------------------
+
+def test_python_validator_matches_json_schema():
+    schema = json.loads(SCHEMA.read_text())
+    step = schema["properties"]["steps"]["items"]["properties"]
+    assert tuple(step["action"]["enum"]) == ACTIONS
+    state, text = schema["properties"]["expect"]["items"]["oneOf"]
+    assert tuple(state["properties"]["op"]["enum"]) == STATE_OPS
+    assert tuple(text["properties"]["op"]["enum"]) == TEXT_OPS
+
+
+def test_validator_drops_bad_cases():
+    good = {"id": "ok", "title": "t", "steps": [{"action": "back"}], "expect": []}
+    bad = [{"id": "Bad Id", "title": "t", "steps": [{"action": "back"}], "expect": []},
+           {"id": "x", "title": "t", "steps": [{"action": "fly"}], "expect": []},
+           {"id": "y", "title": "t", "steps": [{"action": "back"}], "expect": [{"state": "A.b", "op": "equals"}]},
+           {"id": "z", "title": "t", "steps": [{"action": "swipe_board", "arg": "1 1 1 1"}], "expect": []}]
+    cases, errs = validate_cases({"cases": [good, dict(good), *bad]})
+    assert cases == [good]
+    assert len(errs) == 5 and any("duplicate" in e for e in errs)
+
+
+def test_offline_generator_is_valid_and_safe():
+    cases = gen.generate_offline(scan_project(FIXTURE), n=10)
+    ids = [c["id"] for c in cases]
+    assert "swap-uses-move-levelmanager-movecount" in ids and "open-play" in ids
+    assert validate_cases(cases)[1] == []
+
+
+def test_llm_generator_retries_with_errors(monkeypatch):
+    replies = iter([
+        'Here you go:\n```json\n[{"id": "bad id", "title": "x", "steps": [], "expect": []}]\n```',
+        ('[{"id": "buy-costs-coins", "title": "Buying a gem costs coins", "steps": [{"action": "tap_label", '
+        '"arg": "Shop"}, {"action": "tap_label", "arg": "BUY GEM"}], '
+        '"expect": [{"state": "Wallet.m_Coins", "op": "decreases"}]}]'),
+    ])
+    sent = []
+
+    def fake_post(url, key, body, timeout=0):
+        sent.append(body)
+        return {"choices": [{"message": {"content": next(replies)}}], "usage": {"cost": 0.001}}
+
+    monkeypatch.setattr(gen, "post_json", fake_post)
+    cases, info = gen.generate_llm(scan_project(FIXTURE), n=1, api_key="test")
+    assert [c["id"] for c in cases] == ["buy-costs-coins"]
+    assert info["cost_usd"] == 0.002 and len(sent) == 2
+    assert "invalid" in sent[1]["messages"][-1]["content"]
+    assert "m_Coins" in sent[0]["messages"][0]["content"]  # the summary reached the prompt
+
+
+# ---- 2.3 executor -----------------------------------------------------------------------------------------------
+
+def test_find_button_and_swap():
+    ui = {"elements": [{"kind": "button", "label": "BUY GEM", "path": "Canvas/Shop/Buy", "box": [0, 0, 2, 2]},
+                       {"kind": "button", "label": "", "path": "Canvas/Home/SettingsButton", "box": [0, 0, 2, 2]},
+                       {"kind": "button", "label": "Play", "covered_by": "Popup", "box": [0, 0, 2, 2]}]}
+    assert find_button(ui, "buy gem")["path"] == "Canvas/Shop/Buy"
+    assert find_button(ui, "Settings")["path"] == "Canvas/Home/SettingsButton"
+    assert find_button(ui, "Play") is None  # covered
+    board = {"rows": 2, "cols": 4, "cells": [["red", "red", "blue", "red"], ["blue", "green", "red", "green"]]}
+    assert find_swap(board) == (0, 2, 0, 1)
+    assert find_swap({"rows": 1, "cols": 3, "cells": [["red", "special:tnt", "red"]]}) is None
+    assert resolve_key({"LevelManager._moveCount": 3}, "Level.MoveCount") == "LevelManager._moveCount"
+
+
+CASES = [
+    {"id": "swap-uses-move", "title": "A swap uses one move",
+     "steps": [{"action": "tap_label", "arg": "Play"}, {"action": "swipe_board", "arg": "auto"}],
+     "expect": [{"state": "Level.MovesLeft", "op": "decreases"}, {"text": "Moves:", "op": "visible"}]},
+    {"id": "buy-costs-coins", "title": "Buying a gem costs coins",
+     "steps": [{"action": "tap_label", "arg": "Shop"}, {"action": "tap_label", "arg": "BUY GEM"}],
+     "expect": [{"state": "Wallet.m_Coins", "op": "decreases"}, {"state": "Wallet.Gems", "op": "increases"}]},
+    {"id": "settings-opens", "title": "Settings does not crash",
+     "steps": [{"action": "tap_label", "arg": "Settings"}, {"action": "wait", "arg": 0}], "expect": []},
+    {"id": "missing-button", "title": "A button that is not there",
+     "steps": [{"action": "tap_label", "arg": "Leaderboard"}], "expect": []},
+]
+
+
+@pytest.mark.parametrize("bugs,expected", [
+    ([], {"swap-uses-move": "pass", "buy-costs-coins": "pass", "settings-opens": "pass",
+          "missing-button": "fail"}),
+    (["free_purchase", "settings_exception"], {"swap-uses-move": "pass", "buy-costs-coins": "fail",
+                                               "settings-opens": "fail", "missing-button": "fail"}),
+])
+def test_cases_run_through_the_bridge(tmp_path, bugs, expected):
+    bridge = FakeBridge(bugs=bugs)
+    device = UnityBridgeDevice(port=bridge.port)
+    try:
+        device.start_app()
+        out, results = run_cases(device, CASES, out_root=str(tmp_path), settle_s=0)
+    finally:
+        device.close()
+        bridge.close()
+    got = {r.id: r.status for r in results}
+    assert got == expected, [(r.id, r.reason) for r in results]
+    by_id = {r.id: r for r in results}
+    if bugs:
+        assert "Wallet.m_Coins: expected decreases, got 100 -> 100" in by_id["buy-costs-coins"].reason
+        assert "game crashed" in by_id["settings-opens"].reason
+    assert "no button 'Leaderboard'" in by_id["missing-button"].reason
+    report = (out / "report.md").read_text()
+    assert f"{list(expected.values()).count('pass')}/4 passed" in report
+    assert (out / "junit.xml").read_text().count("<testcase") == 4
+    assert len(json.loads((out / "results.json").read_text())) == 4

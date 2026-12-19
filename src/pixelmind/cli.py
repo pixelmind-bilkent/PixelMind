@@ -5,6 +5,8 @@
     pixelmind run profiles/fakegame.yaml            # one test run
     pixelmind run profiles/fakegame.yaml --strategy random
     pixelmind bench-fake --strategies heuristic random   # mini RQ1: bug recall on the fake game
+    pixelmind testgen generate ~/Developer/GemMatch3 --out testcases.json   # WP2: cases from the C# code
+    pixelmind testgen run testcases.json --profile profiles/gemmatch3.yaml
 """
 
 from __future__ import annotations
@@ -132,6 +134,64 @@ def cmd_bench_fake(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_testgen(args: argparse.Namespace) -> int:
+    """WP2: test cases from the game's C# code, run through the PixelMind Bridge."""
+    import json
+
+    from . import testgen
+
+    if args.tg == "extract":
+        summary = testgen.scan_project(args.project)
+        text = json.dumps(summary.to_prompt() if args.compact else summary.to_dict(), indent=2)
+        if args.out:
+            Path(args.out).write_text(text + "\n")
+            print(f"{summary.files} C# files, {len(summary.buttons)} buttons, {len(summary.counters)} counters, "
+                  f"{len(summary.events)} events -> {args.out}")
+        else:
+            print(text)
+        return 0
+    if args.tg == "generate":
+        summary = testgen.scan_project(args.project)
+        if args.offline:
+            cases, info = testgen.generate_offline(summary, args.n), {"model": "offline rules", "cost_usd": 0}
+        else:
+            cases, info = testgen.generate_llm(summary, args.n, model=args.model)
+        Path(args.out).write_text(json.dumps(cases, indent=2, ensure_ascii=False) + "\n")
+        print(f"{len(cases)} test cases -> {args.out} ({info['model']}, ${info['cost_usd']})")
+        for err in info.get("dropped", [])[:10]:
+            print(f"  dropped: {err}")
+        return 0 if cases else 1
+    # run
+    from .device.unity import UnityBridgeDevice
+
+    cases, errors = testgen.validate_cases(json.loads(Path(args.cases).read_text()))
+    for err in errors:
+        print(f"  skipped: {err}")
+    port, app, bugs, settle = 8790, None, [], 0.4
+    if args.profile:
+        p = Profile.load(args.profile)
+        port, app, bugs, settle = p.device.bridge_port, p.device.app, p.device.bugs, p.device.settle_seconds
+    if args.port:
+        port = args.port
+    if args.bugs is not None:
+        bugs = [b for b in args.bugs.split(",") if b]
+    if args.only:
+        cases = [c for c in cases if c["id"] in args.only]
+    device = UnityBridgeDevice(port=port, app=app, bugs=bugs)
+    logging.getLogger("pixelmind").setLevel(logging.INFO)
+    try:
+        device.start_app()
+        out, results = testgen.run_cases(device, cases, out_root=args.out, settle_s=settle)
+    finally:
+        device.close()
+    passed = sum(r.status == "pass" for r in results)
+    print(f"\n{passed}/{len(results)} passed. Report: {out / 'report.md'}")
+    for r in results:
+        if r.status != "pass":
+            print(f"  [{r.status}] {r.id}: {r.reason}")
+    return 0 if passed == len(results) else 1
+
+
 def main(argv: list[str] | None = None) -> int:
     _load_dotenv()
     parser = argparse.ArgumentParser(prog="pixelmind")
@@ -160,6 +220,27 @@ def main(argv: list[str] | None = None) -> int:
     bench.add_argument("--seed", type=int, default=0)
     bench.add_argument("--out", default="runs/bench")
     bench.set_defaults(func=cmd_bench_fake)
+
+    tg = sub.add_parser("testgen", help="test cases from the game's C# code (WP2)")
+    tgs = tg.add_subparsers(dest="tg", required=True)
+    ex = tgs.add_parser("extract", help="list buttons, handlers, events and counters found in the C# code")
+    ex.add_argument("project", help="Unity project folder (the one with Assets/)")
+    ex.add_argument("--out")
+    ex.add_argument("--compact", action="store_true", help="only what the LLM sees")
+    gen = tgs.add_parser("generate", help="write test cases (docs/testcase.schema.json)")
+    gen.add_argument("project")
+    gen.add_argument("--out", default="testcases.json")
+    gen.add_argument("-n", type=int, default=10)
+    gen.add_argument("--model", default="qwen/qwen3-vl-30b-a3b-instruct")
+    gen.add_argument("--offline", action="store_true", help="rule-based, no OpenRouter key needed")
+    tr = tgs.add_parser("run", help="run test cases through the PixelMind Bridge")
+    tr.add_argument("cases")
+    tr.add_argument("--profile", help="take port, app and bugs from a profile, e.g. profiles/gemmatch3.yaml")
+    tr.add_argument("--port", type=int)
+    tr.add_argument("--bugs", help="comma-separated injected bugs (PIXELMIND_BUGS); overrides the profile")
+    tr.add_argument("--only", nargs="+", help="case ids to run")
+    tr.add_argument("--out", default="runs")
+    tg.set_defaults(func=cmd_testgen)
 
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.WARNING, format="%(message)s")
