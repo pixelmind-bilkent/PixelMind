@@ -42,7 +42,7 @@ class OracleConfig(BaseModel):
     freeze_seconds: float = 8.0
     freeze_min_inputs: int = 3
     soft_lock_steps: int = 25
-    magenta_ratio: float = 0.004
+    magenta_min_area: float = 0.001  # a solid magenta block must cover at least this share of the frame
     blank_steps: int = 5
 
 

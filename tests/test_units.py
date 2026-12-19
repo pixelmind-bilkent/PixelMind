@@ -1,5 +1,6 @@
 from collections import deque
 
+import cv2
 import numpy as np
 import pytest
 
@@ -119,7 +120,7 @@ def test_soft_lock_and_rendering():
 
     r = RenderingOracle(cfg)
     frame = np.full((100, 100, 3), 80, np.uint8)
-    frame[:10, :10] = (255, 0, 255)
+    frame[:20, :20] = (255, 0, 255)
     assert r.observe(make_obs(make_state(), frame=frame))[0].title.startswith("Missing texture")
     blank = np.zeros((100, 100, 3), np.uint8)
     r.observe(make_obs(make_state(), frame=blank))
@@ -212,3 +213,34 @@ def test_real_money_buttons_are_never_candidates():
     assert {"PLAY", "Coins: 120", "Watch ad"} <= labels
     assert not labels & {"₺129,99", "Buy now", "region@100,100"}
     assert "Buy now" in {a.label for a in candidate_actions(s, MODES["exploratory"]).values()}  # fake game: off
+
+
+def test_rendering_reports_solid_magenta_blocks_only():
+    """Pink gem art has pure magenta pixels too (a false alarm on Gem-Match3): only a solid block is a bug."""
+    r = RenderingOracle(OracleConfig())
+    rng = np.random.default_rng(0)
+    base = np.full((960, 540, 3), (40, 90, 60), np.uint8)
+
+    speckles = base.copy()  # highlights and particles: 2% of the screen, but scattered
+    ys, xs = rng.integers(0, 960, 10000), rng.integers(0, 540, 10000)
+    speckles[ys, xs] = (255, 0, 255)
+    assert r.observe(make_obs(make_state(), frame=speckles)) == []
+
+    gems = base.copy()  # thin pink outlines and diagonal shines on a row of gems
+    for i in range(6):
+        cv2.circle(gems, (60 + i * 80, 400), 30, (255, 0, 255), 3)
+        cv2.line(gems, (40 + i * 80, 500), (80 + i * 80, 540), (255, 0, 255), 4)
+    assert r.observe(make_obs(make_state(), frame=gems)) == []
+
+    small = base.copy()  # one solid block, but smaller than a tile could be
+    small[100:108, 100:108] = (255, 0, 255)
+    assert r.observe(make_obs(make_state(), frame=small)) == []
+
+    missing = base.copy()  # a tile drawn with Unity's error material
+    missing[300:360, 200:260] = (255, 0, 255)
+    found = r.observe(make_obs(make_state(), frame=missing))
+    assert [f.oracle for f in found] == ["rendering"] and "60x60 px at (200, 300)" in found[0].detail
+
+    ok, jpg = cv2.imencode(".jpg", cv2.cvtColor(missing, cv2.COLOR_RGB2BGR))  # the Bridge sends JPEG frames
+    decoded = cv2.cvtColor(cv2.imdecode(jpg, cv2.IMREAD_COLOR), cv2.COLOR_BGR2RGB)
+    assert ok and len(r.observe(make_obs(make_state(), frame=decoded))) == 1
