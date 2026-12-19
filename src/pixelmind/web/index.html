@@ -42,6 +42,20 @@
     <p class="legend"><i class="sw fast"></i>chosen by Jev <i class="sw slow"></i>chosen by Qwen-VL <i class="sw seen"></i>detected element</p>
   </section>
 
+  <section class="inside" id="inside" aria-label="What the game reports" hidden>
+    <h2>Inside the game</h2>
+    <p class="where" id="in-where"></p>
+    <div id="board-wrap" hidden>
+      <div class="board" id="board"></div>
+      <p class="board-note" id="board-note"></p>
+    </div>
+    <h3>Counters</h3>
+    <dl class="counters" id="counters"></dl>
+    <p class="more" id="counters-more"></p>
+    <h3>Buttons</h3>
+    <ul class="elements" id="elements"></ul>
+  </section>
+
   <section class="mind" aria-label="What the agent is doing">
     <div class="now">
       <p class="now-label" id="now-label">Waiting</p>
@@ -59,6 +73,7 @@
       <div><dt>Model cost</dt><dd id="n-cost">$0.000</dd></div>
     </dl>
     <div class="progress"><div id="progress-fill"></div></div>
+    <p class="layers" id="layers"></p>
     <ol class="log" id="log" aria-live="off"></ol>
   </section>
 

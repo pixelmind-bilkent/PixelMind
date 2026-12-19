@@ -2,6 +2,12 @@
 const $ = (id) => document.getElementById(id);
 const LAYER = { fast: "Jev", slow: "Qwen-VL", heuristic: "Solver", random: "Random", system: "System" };
 const THRESHOLD = 0.3;
+const MAX_COUNTERS_SHOWN = 12;
+// Board cells are drawn in the colour the game names ("red", "Blue Item"); other kinds get a stable hue.
+const TILE = { red: "#d8433c", green: "#3fa35a", blue: "#3b7fd9", yellow: "#e6b422", purple: "#8c56c9",
+  orange: "#e8853a", pink: "#e06aa8", cyan: "#3bb6c4", white: "#e8ecf0", brown: "#8a5a3c" };
+const SPECIAL = { rocket_h: ["\u2194", "horizontal rocket"], rocket_v: ["\u2195", "vertical rocket"],
+  tnt: ["\u2738", "TNT"], ball: ["\u25C9", "light ball"], propeller: ["\u2723", "propeller"] };
 let firstTick = true, lastFrame = -1, lastLog = -1, shownBugs = 0, wasRunning = false, options = null;
 
 async function api(path, opts) {
@@ -22,12 +28,24 @@ async function loadOptions() {
   }
   const demo = options.profiles.find((p) => p.file === "demo.yaml");
   if (demo) sel.value = demo.file;
-  const hint = options.devices.length
-    ? `Android connected: ${options.devices.map((d) => d.model || d.serial).join(", ")}`
-    : "No Android device connected. The built-in sample game runs without one.";
-  $("device-hint").textContent = hint + (options.has_key ? "" : " No OpenRouter key: models are off.");
   if (!options.has_key) $("strategy").value = "heuristic";
+  showHint();
 }
+
+// Says what the chosen game needs before Start is pressed (a phone, a built Unity game, nothing).
+function showHint() {
+  const p = options.profiles.find((x) => x.file === $("profile").value);
+  let hint;
+  if (p && p.device === "unity") {
+    hint = p.problem || "This game runs on this computer and reports its own screen through the PixelMind Bridge.";
+  } else {
+    hint = options.devices.length
+      ? `Android connected: ${options.devices.map((d) => d.model || d.serial).join(", ")}`
+      : "No Android device connected. The built-in sample game runs without one.";
+  }
+  $("device-hint").textContent = hint + (options.has_key ? "" : " No OpenRouter key: models are off.");
+}
+$("profile").addEventListener("change", showHint);
 
 $("start-form").addEventListener("submit", async (e) => {
   e.preventDefault();
@@ -56,6 +74,8 @@ function resetLive() {
   lastFrame = -1; lastLog = -1; shownBugs = 0;
   $("bug-list").innerHTML = ""; $("log").innerHTML = ""; $("bug-count").textContent = "0";
   $("bug-empty").hidden = false;
+  $("layers").textContent = "";
+  drawInside({ bridge: null });
 }
 
 // ---- live view -----------------------------------------------------------------------------------
@@ -73,6 +93,7 @@ async function tick() {
     if (s.event.aspect) document.querySelector(".screen").style.aspectRatio = s.event.aspect;
     drawOverlay(s.event);
     drawNow(s.event);
+    drawInside(s.event);
   }
   drawLog(s.log);
   drawBugs($("bug-list"), s.findings.slice(shownBugs), s.run, lastFrame !== -1 && shownBugs > 0 || wasRunning);
@@ -109,6 +130,8 @@ function drawNow(ev) {
   $("n-esc").textContent = `${Math.round(ev.escalation_rate * 100)}%`;
   $("n-cost").textContent = `$${ev.cost.toFixed(4)}`;
   $("progress-fill").style.width = `${Math.min(100, (100 * ev.step) / ev.max_steps)}%`;
+  const tally = Object.entries(ev.layers || {}).map(([k, n]) => `${LAYER[k] || k} ${n}`).join(", ");
+  $("layers").textContent = tally ? `Decisions so far by layer: ${tally}` : "";
   if (!a) {
     $("now-label").textContent = `Step ${ev.step}`;
     $("now-action").textContent = ev.note || "Looking at the screen";
@@ -129,6 +152,66 @@ function drawNow(ev) {
       ? `Jev is ${Math.round(p * 100)}% sure, above the ${THRESHOLD * 100}% bar, so no big model was needed.`
       : `Jev was only ${Math.round(p * 100)}% sure, below the ${THRESHOLD * 100}% bar, so Qwen-VL looked at the screen.`;
   }
+}
+
+// ---- inside the game (PixelMind Bridge) ---------------------------------------------------------
+function tileColor(kind) {
+  const k = kind.toLowerCase();
+  for (const name in TILE) if (k.includes(name)) return TILE[name];
+  let h = 0;
+  for (const ch of k) h = (h * 31 + ch.charCodeAt(0)) % 360;
+  return `hsl(${h} 55% 55%)`;
+}
+
+function drawInside(ev) {
+  const b = ev.bridge;
+  $("inside").hidden = !b;
+  document.querySelector(".bench").classList.toggle("with-bridge", !!b);
+  if (!b) return;
+  const screens = b.screens.slice(0, 4).join(", ");
+  $("in-where").textContent = [b.scene ? `Scene ${b.scene}` : "", screens ? `open now: ${screens}` : ""]
+    .filter(Boolean).join(", ");
+  drawBoard(b.board);
+  const counters = ev.counters || [];
+  $("counters").innerHTML = counters.slice(0, MAX_COUNTERS_SHOWN).map((c) => `
+    <div class="${c.moved ? "moved" : ""}"><dt title="${escapeHtml(c.name)}">${escapeHtml(c.name.replace(/_/g, " "))}</dt>
+    <dd>${Number.isInteger(c.value) ? c.value : c.value.toFixed(2)}</dd></div>`).join("");
+  const rest = counters.length - MAX_COUNTERS_SHOWN;
+  $("counters-more").textContent = rest > 0 ? `${rest} more that changed less recently are not shown.` : "";
+  $("elements").innerHTML = b.elements.map((e) => {
+    const state = e.covered_by ? "covered" : e.interactable ? "ready" : "off";
+    const says = e.covered_by ? `covered by ${e.covered_by}` : e.interactable ? "ready" : "disabled";
+    return `<li class="${state}"><span title="${escapeHtml(e.path)}">${escapeHtml(e.label || e.path)}</span>
+      <span class="el-state">${escapeHtml(says)}</span></li>`;
+  }).join("") || "<li><span>No buttons on this screen</span></li>";
+}
+
+function drawBoard(board) {
+  $("board-wrap").hidden = !board;
+  if (!board) return;
+  const swap = (board.swap || []).map(([r, c]) => `${r},${c}`);
+  let html = "";
+  for (let r = 0; r < board.rows; r++) {
+    for (let c = 0; c < board.cols; c++) {
+      const kind = board.cells[r][c];
+      let cls = "cell", style = "", text = "", what = "empty";
+      if (kind == null) cls += " empty";
+      else if (kind.startsWith("special:")) {
+        const sp = SPECIAL[kind.slice(8)] || ["\u2605", kind.slice(8)];
+        cls += " special"; text = sp[0]; what = sp[1];
+      } else if (kind.startsWith("blocker:")) { cls += " blocker"; what = `blocker (${kind.slice(8)})`; }
+      else { style = `background:${tileColor(kind)}`; what = kind; }
+      if (swap.includes(`${r},${c}`)) cls += " swap";
+      html += `<div class="${cls}" style="${style}" title="Row ${r + 1}, column ${c + 1}: ${escapeHtml(what)}">${text}</div>`;
+    }
+  }
+  $("board").style.gridTemplateColumns = `repeat(${board.cols}, 1fr)`;
+  $("board").innerHTML = html;
+  const parts = [];
+  if (board.moves_left >= 0) parts.push(`${board.moves_left} moves left.`);
+  parts.push(board.accepts_input ? "The board accepts input." : "The board is busy, so the agent waits.");
+  if (board.swap) parts.push("The outlined cells are the swap the agent chose.");
+  $("board-note").textContent = parts.join(" ");
 }
 
 function whyText(a) {

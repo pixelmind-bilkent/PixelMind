@@ -24,6 +24,58 @@ from .config import Profile
 WEB = Path(__file__).parent / "web"
 PROFILES = Path("profiles")
 RUNS = Path("runs")
+MAX_COUNTERS = 40  # the Bridge reflects hundreds of numbers: the page shows the ones that moved last
+
+
+def _short_path(path: str) -> str:
+    """'Canvas/Main Menu/Top Bar/Coin Button' -> 'Top Bar/Coin Button': enough to tell two buttons apart."""
+    return "/".join(path.split("/")[-2:])
+
+
+def _cell_at(x: float, y: float, positions: list, cols: int, reach: float) -> list[int] | None:
+    """The board cell whose centre is nearest to a screen point, as [row, col], or None if none is close."""
+    if not positions:
+        return None
+    i = min(range(len(positions)), key=lambda k: (positions[k][0] - x) ** 2 + (positions[k][1] - y) ** 2)
+    if (positions[i][0] - x) ** 2 + (positions[i][1] - y) ** 2 > reach**2:
+        return None
+    return [i // cols, i % cols]
+
+
+def bridge_summary(state, action=None) -> dict | None:
+    """What the game itself reported for this step (PixelMind Bridge), in the shape the page draws.
+
+    None for devices without the Bridge: the page then hides the panel. The swap the agent chose is marked on
+    the board, so a viewer sees the move in the game's own data and not only as a line on the screenshot.
+    """
+    snap = getattr(state, "bridge", None)
+    if not snap:
+        return None
+    ui = snap.get("ui", {})
+    out = {
+        "scene": ui.get("scene"),
+        "screens": [s.rsplit("/", 1)[-1] for s in ui.get("screens", [])],
+        "elements": [{"label": e.get("label") or "", "path": _short_path(e.get("path", "")),
+                      "kind": e.get("kind", ""), "interactable": bool(e.get("interactable", True)),
+                      "covered_by": _short_path(e["covered_by"]) if e.get("covered_by") else None}
+                     for e in ui.get("elements", [])[:60]],
+        "board": None,
+    }
+    b = (snap.get("board") or {}).get("board")
+    if b and b.get("cells"):
+        board = {"rows": b["rows"], "cols": b["cols"], "cells": b["cells"],
+                 "accepts_input": bool(b.get("accepts_input", True)), "moves_left": b.get("moves_left", -1),
+                 "swap": None}
+        pos = b.get("positions") or []
+        if action is not None and action.kind == "swipe" and len(pos) > 1:
+            sx, sy = getattr(state, "bridge_scale", (1.0, 1.0))
+            pitch = abs(pos[1][0] - pos[0][0]) or abs(pos[-1][1] - pos[0][1]) or 1.0
+            ends = [_cell_at(x / sx, y / sy, pos, b["cols"], 0.6 * pitch)
+                    for x, y in ((action.x, action.y), (action.x2, action.y2))]
+            if all(ends):
+                board["swap"] = ends
+        out["board"] = board
+    return out
 
 
 class Live:
@@ -47,6 +99,9 @@ class Live:
         self.error: str | None = None
         self.agent = None
         self.started = time.time()
+        self.layers: dict[str, int] = {}  # decisions per layer so far
+        self.counters: dict[str, float] = {}
+        self.counter_moved: dict[str, int] = {}  # counter -> last step where its value changed
 
     def update(self, ev: dict) -> None:
         frame, state, d = ev["frame"], ev["state"], ev["decision"]
@@ -60,8 +115,18 @@ class Live:
             "texts": state.texts[:8], "new_screen": state.is_new, "note": ev["note"], "aspect": f"{w} / {h}",
             "elements": [{"id": e.id, "label": e.label, "kind": e.kind, "target": e.id == target,
                           "box": [e.box[0] / w, e.box[1] / h, e.box[2] / w, e.box[3] / h]} for e in state.elements],
-            "action": None,
+            "action": None, "bridge": bridge_summary(state, d.action if d else None),
         }
+        for name, value in state.counters.items():
+            if name in self.counters and self.counters[name] != value:
+                self.counter_moved[name] = ev["step"]
+        self.counters = dict(state.counters)
+        order = sorted(self.counters, key=lambda n: (-self.counter_moved.get(n, -1), n))[:MAX_COUNTERS]
+        info["counters"] = [{"name": n, "value": self.counters[n], "moved": self.counter_moved.get(n) == ev["step"]}
+                            for n in order]
+        if d is not None:
+            self.layers[d.layer] = self.layers.get(d.layer, 0) + 1
+        info["layers"] = dict(self.layers)
         if d is not None:
             a = d.action
             info["action"] = {
@@ -117,7 +182,8 @@ def options():
             continue
         target = p.title or ("Built-in sample game" if p.device.type == "fake" else (p.device.package or "Android app"))
         profiles.append({"file": f.name, "name": p.name, "target": target, "device": p.device.type,
-                         "steps": p.budget.max_steps, "strategy": p.decision.strategy, "bugs": p.device.bugs})
+                         "steps": p.budget.max_steps, "strategy": p.decision.strategy, "bugs": p.device.bugs,
+                         "problem": _unity_problem(p)})
     devices = []
     try:
         import adbutils
@@ -126,6 +192,25 @@ def options():
     except Exception:  # noqa: BLE001, S110 - no adb server / no device is normal
         pass
     return {"profiles": profiles, "devices": devices, "has_key": bool(os.environ.get("OPENROUTER_API_KEY"))}
+
+
+def _unity_problem(profile: Profile) -> str | None:
+    """Why a Unity profile cannot start right now, in words for the page. None = ready (or not a Unity profile)."""
+    if profile.device.type != "unity":
+        return None
+    if profile.device.app:
+        if not Path(profile.device.app).expanduser().exists():
+            return (f"Game build not found at {profile.device.app}. Build the test game first "
+                    "(scripts/setup_gemmatch3.sh), then try again.")
+        return None
+    import socket
+
+    try:
+        socket.create_connection(("127.0.0.1", profile.device.bridge_port), timeout=0.5).close()
+    except OSError:
+        return ("Unity game not reachable. Open the project in Unity and press Play "
+                "(the PixelMind Bridge package must be installed), then try again.")
+    return None
 
 
 @app.post("/api/runs")
@@ -160,14 +245,9 @@ def start(req: StartRequest):
         except httpx.HTTPError:
             raise HTTPException(400, "iPhone not reachable. Start WebDriverAgent with scripts/ios_wda.sh, "
                                      "keep the phone unlocked, then try again.") from None
-    if profile.device.type == "unity" and not profile.device.app:
-        import socket
-
-        try:
-            socket.create_connection(("127.0.0.1", profile.device.bridge_port), timeout=2).close()
-        except OSError:
-            raise HTTPException(400, "Unity game not reachable. Open the project in Unity and press Play "
-                                     "(the PixelMind Bridge package must be installed), then try again.") from None
+    problem = _unity_problem(profile)
+    if problem:
+        raise HTTPException(400, problem)
     live.reset(profile, path.name)
 
     def work():
@@ -177,7 +257,10 @@ def start(req: StartRequest):
             agent = Agent(profile, on_step=live.update)
             live.agent = agent
             agent.run()
-            if agent.error:
+            if agent.error and profile.device.type == "unity":
+                live.error = ("Lost the connection to the game. The report so far is saved. "
+                              "Check that the game is still open and start a new test.")
+            elif agent.error:
                 live.error = ("Lost the connection to the phone. The report so far is saved. "
                               "Check the cable, unlock the phone and start a new test.")
         except Exception as e:  # noqa: BLE001 - show it on the page instead of killing the thread silently
