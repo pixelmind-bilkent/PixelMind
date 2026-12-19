@@ -47,6 +47,7 @@ class Game:
         self.tried: set[str] = set()  # labels tried on this screen without any effect
         self.graph = None  # the agent's ScreenGraph, set by the agent: lets a plugin find its way back
         self.progress_step = 0  # last step that played a level or pressed a 'prefer' button
+        self.left_level_step = 0  # last step inside a level: menus are explored for a while after it
         self._prefer = re.compile("|".join(f"(?:{x})" for x in profile.prefer), re.IGNORECASE) \
             if profile.prefer else None
         self._ranked = [re.compile(x, re.IGNORECASE) for x in profile.prefer]  # earlier = more important
@@ -90,12 +91,15 @@ class Game:
         if state.change >= 0.01:
             self.tried.clear()  # the screen moved: earlier no-effect actions may work now
         if view.in_level:
-            self.progress_step = state.step
+            self.progress_step = self.left_level_step = state.step
             self.pressed.clear()
+        # A level's own popups (win, lose) are answered at once. On the menus the decision layers get
+        # `explore_first` steps before the plugin goes back to playing.
+        exploring = not view.in_level and state.step - self.left_level_step < self.p.explore_first
         # Patterns in profile order: on a level popup "Play" beats the popup's "Level 10" title. The same
         # button on the same screen is pressed at most twice until a level is played (a title that only
         # looks like a button, or a button that does nothing, must not trap the agent).
-        for pattern in (self._ranked if self._prefer is not None else []):
+        for pattern in (self._ranked if self._prefer is not None and not exploring else []):
             for a in cands.values():
                 k = (state.signature, a.label)
                 if a.kind == "tap" and a.label and pattern.search(a.label) and self.pressed.get(k, 0) < 2:
@@ -110,7 +114,7 @@ class Game:
                 self.progress_step = state.step
                 tap = Action("tap", x=int(arrow[0]), y=int(arrow[1]), label="tutorial arrow")
                 return Decision(tap, 1.0, "heuristic", reason="the game's tutorial arrow points here")
-        route = self._head_back(cands, state)
+        route = None if exploring else self._head_back(cands, state)
         if route is not None:
             return route
         limit = self.p.wander_limit

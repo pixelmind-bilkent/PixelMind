@@ -8,6 +8,18 @@ title: Gem-Match3 (Unity, PixelMind Bridge)
 game: unity_match3
 modes: [smoke, exploratory]
 
+# The level loop. Labels are the ones the Bridge reports (a button's first text, or its object name).
+# Inside a level the agent may only swap tiles or press these, so boosters and settings stay untouched.
+prefer:
+  - "^Continue$"            # Level Completed panel: back to the main menu
+  - "^Play Again$"          # Try Again panel: play the level again
+  - "^Play$"                # Level panel: start the level
+  - "^Level \\d+$"           # main menu: open the Level panel
+  - "^Close Panel Button$"  # No Moves Left panel: decline the offer (asked twice), then Play Again shows
+avoid:
+  - "Play On"               # No Moves Left panel: 900 coins for 5 more moves
+explore_first: 12           # after each level, look around the menus for 12 steps before the next one
+
 device:
   type: unity
   bridge_port: 8790

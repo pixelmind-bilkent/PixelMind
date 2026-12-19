@@ -73,3 +73,36 @@ def test_bridge_board_reads_specials_and_blockers():
     assert rb.board.specials == {(0, 1): "tnt"}
     assert (0, 2) in rb.board.blockers
     assert rb.pitch == 50
+
+
+LEVEL_LOOP = ["^Continue$", "^Play Again$", "^Play$", "^Close Panel Button$"]
+
+
+def test_level_loop_plays_level_after_level(tmp_path):
+    """T1.6: a win panel is answered with Continue and the next level is started, again and again."""
+    b = FakeBridge(level_panels=True)
+    try:
+        p = profile(tmp_path, b.port, steps=150)
+        p.prefer, p.avoid, p.explore_first = LEVEL_LOOP, ["Play On"], 6
+        res = Agent(p).run()
+        assert b.game.levels_won >= 2 and b.game.levels_started >= 3, (b.game.levels_won, b.game.levels_started)
+        assert b.game.play_on_presses == 0
+        # the menus are still visited between two levels: the shop bug needs the agent to go there
+        rows = (Path(res.dir) / "actions.jsonl").read_text().splitlines()
+        assert any("Gems:" in row for row in rows), "the agent went from level to level and never saw the shop"
+    finally:
+        b.close()
+
+
+def test_out_of_moves_declines_the_coin_offer_and_plays_again(tmp_path):
+    """T1.6: Play On costs coins. The agent closes the offer (it is asked twice) and presses Play Again."""
+    b = FakeBridge(level_panels=True, moves_per_level=2, swaps_to_win=99)  # every level runs out of moves
+    try:
+        p = profile(tmp_path, b.port, steps=120)
+        p.prefer, p.avoid = LEVEL_LOOP, ["Play On", "BUY"]
+        Agent(p).run()
+        assert b.game.play_on_presses == 0
+        assert b.game.coins == 100  # nothing was spent
+        assert b.game.levels_started >= 3  # lost, declined twice, played again, at least twice
+    finally:
+        b.close()

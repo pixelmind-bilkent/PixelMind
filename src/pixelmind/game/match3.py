@@ -123,6 +123,8 @@ class Match3(Game):
     def play(self, cands, view, state) -> Decision | None:
         """Inside a level the board solver plays, not the language models: faster, free and better.
         A swap that left the screen unchanged (a misread tile) is skipped until the board moves."""
+        if view.in_level:
+            self.left_level_step = state.step  # the base plugin only sees the level's popups, not its moves
         out = self.give_up(state)
         if out is not None:
             if self.level is not None and getattr(self, "goals_left", None) is not None:
