@@ -26,4 +26,5 @@ known_findings:
   - "crash: ProgressBarPanel."       # three places in this class
   - "crash: InAppPurchasePanel.BuyBundle"
   - "crash: TNTRocketMergeAction.Execute"
+  - "crash: ItemDatabaseSO.GetNormalItemParticleEffect"   # seen 20 Dec 2026 on level 3
   - "invariant: combining two boosters"
