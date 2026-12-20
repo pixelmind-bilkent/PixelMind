@@ -30,6 +30,7 @@
   /* ---- top bar ---- */
   .nav { position: sticky; top: 0; z-index: 20; backdrop-filter: saturate(160%) blur(14px);
          -webkit-backdrop-filter: saturate(160%) blur(14px);
+         background: rgba(10,13,24,.82);  /* browsers without color-mix keep this */
          background: color-mix(in srgb, var(--ink) 78%, transparent); border-bottom: 1px solid var(--ink-line); }
   .nav .wrap { display: flex; align-items: center; gap: 28px; height: 60px; }
   .brand { display: flex; align-items: center; gap: 10px; color: #fff; text-decoration: none; font-weight: 700;
