@@ -59,13 +59,21 @@ def _words(text: str) -> set[str]:
             if w not in GENERIC_WORDS}
 
 
+def _norm_path(path: str) -> str:
+    return "/".join(p.replace("(Clone)", "").replace(" ", "").lower() for p in path.split("/"))
+
+
 def find_button(ui: dict, label: str) -> dict | None:
-    """Exact label first, then a label that contains it, then the last part of the path ('Canvas/Home/Play'),
+    """A label with a "/" ("Play Button/Button", from the scene files) is the end of the object's path. Otherwise
+    exact label first, then a label that contains it, then the last part of the path ('Canvas/Home/Play'),
     then the label's meaningful words all inside the button's label or path name, then inside the name of the
     button and its parent ('Music Setting/Button' is the code's 'Music' button)."""
     want = label.strip().lower()
     buttons = [e for e in ui.get("elements", [])
                if e.get("kind") == "button" and e.get("interactable", True) and not e.get("covered_by")]
+    if "/" in want:
+        tail = _norm_path(want)
+        return next((e for e in buttons if ("/" + _norm_path(e.get("path", ""))).endswith("/" + tail)), None)
     for test in (lambda e: (e.get("label") or "").strip().lower() == want,
                  lambda e: want in (e.get("label") or "").lower(),
                  lambda e: want.replace(" ", "") in e.get("path", "").rsplit("/", 1)[-1].lower().replace(" ", ""),

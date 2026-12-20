@@ -11,14 +11,21 @@ What it finds, per file:
 - counters:  numeric fields whose names look like game counters (`_moveCount`, `coins`, `lives`, ...),
              named `Class.field` like the Bridge's `state` reply, so test cases can check them directly.
 
+Then, from the scenes and prefabs (scene.py): the object each button field points at ("Play Button/Button" for
+`LevelPanel._startLevelButton`) and the scenes each class is in, so a case can tap the right object and knows
+when it has to open a level first.
+
 The result is a `CodeSummary`; `to_prompt()` is what the LLM in generate.py sees.
 """
 
 from __future__ import annotations
 
+import logging
 import re
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
+
+log = logging.getLogger(__name__)
 
 # Third-party and generated folders: not the game's own logic, and huge (DOTween, TextMesh Pro, ...).
 SKIP_DIRS = {"Plugins", "Library", "Temp", "obj", "Packages", "ThirdParty", "TextMesh Pro", "Samples", "Editor"}
@@ -57,13 +64,20 @@ class CodeSummary:
     root: str
     files: int
     classes: list[ClassInfo]
+    objects: dict[str, str] = field(default_factory=dict)  # "Class.field" -> "Parent/Name" on screen
+    scenes: dict[str, list[str]] = field(default_factory=dict)  # class -> scenes it is in
 
     @property
     def buttons(self) -> list[dict]:
         out = []
         for c in self.classes:
             for b in c.buttons:
-                out.append({"class": c.name, "field": b, "label": button_label(b), "handler": c.handlers.get(b)})
+                item = {"class": c.name, "field": b, "label": button_label(b), "handler": c.handlers.get(b)}
+                if f"{c.name}.{b}" in self.objects:
+                    item["on_screen"] = self.objects[f"{c.name}.{b}"]
+                if c.name in self.scenes:
+                    item["scenes"] = self.scenes[c.name]
+                out.append(item)
         return out
 
     @property
@@ -75,7 +89,8 @@ class CodeSummary:
         return sorted({e for c in self.classes for e in c.events})
 
     def to_dict(self) -> dict:
-        return {"root": self.root, "files": self.files, "classes": [asdict(c) for c in self.classes]}
+        return {"root": self.root, "files": self.files, "classes": [asdict(c) for c in self.classes],
+                "objects": self.objects, "scenes": self.scenes}
 
     def to_prompt(self, max_items: int = 80) -> dict:
         """Compact view for the LLM: only classes that have something testable."""
@@ -139,4 +154,14 @@ def scan_project(root: str | Path) -> CodeSummary:
     classes: list[ClassInfo] = []
     for p in files:
         classes += scan_source(p.read_text(encoding="utf-8", errors="replace"), str(p.relative_to(root)))
-    return CodeSummary(root=str(root), files=len(files), classes=classes)
+    summary = CodeSummary(root=str(root), files=len(files), classes=classes)
+    try:
+        from .scene import Project
+
+        project = Project.load(root)
+        summary.objects = project.bindings({f"{b['class']}.{b['field']}" for b in summary.buttons})
+        in_scenes = project.scenes_of()
+        summary.scenes = {c.name: in_scenes[c.name] for c in classes if c.name in in_scenes}
+    except (OSError, ValueError) as e:  # a folder of loose .cs files has no scenes; the names still work
+        log.warning("could not read the scenes: %s", e)
+    return summary

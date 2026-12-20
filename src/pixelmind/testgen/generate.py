@@ -37,7 +37,10 @@ Write {n} test cases as a JSON list. Each case:
   "expect": [{{"state": "Type.field", "op": one of {state_ops}, "value": optional}}
              or {{"text": "on-screen text", "op": one of {text_ops}}}]}}
 Rules:
-- tap_label arg = a button label from the list above ("Play", "Settings"). swipe_board arg = "auto".
+- tap_label arg = a button from the list above: its "on_screen" value when it has one (the object's place on
+  screen, read from the scene files, e.g. "Play Button/Button"), else its "label". swipe_board arg = "auto".
+  A button whose "scenes" are only the level's scene is on screen only inside a level.
+  "on_screen" values are for tap_label only: a "text" check names words the player reads, never an object.
   wait arg = seconds (0.5-3). back has no arg.
 - Every case starts on the home screen. The board exists only inside a level. To open a level, the first steps
   must be: {level_path}, then wait 3. Never swipe_board before that.
@@ -94,6 +97,8 @@ def case_problems(case: dict, summary: CodeSummary, level_path: list[str] | None
                 break
     ops: dict[str, set[str]] = {}
     for e in case["expect"]:
+        if "text" in e and "/" in str(e["text"]):
+            out.append(f"case {cid!r}: {e['text']!r} is an object's place on screen, not a text the player reads")
         if "state" not in e:
             continue
         if e["state"] not in known:
@@ -106,10 +111,41 @@ def case_problems(case: dict, summary: CodeSummary, level_path: list[str] | None
     return out
 
 
+def repair_case(case: dict, summary: CodeSummary, level_path: list[str] | None = None) -> dict:
+    """Two fixes that need no model, from what the scene files say:
+    - a tap on a code label ("Start Level") whose object is known ("Play Button/Button") taps the object: the
+      label is a guess from the field name, the object is what the game shows (only labels naming one object);
+    - a tap on a button that is only inside a level, with no level opened before it, gets the level path and a
+      wait in front of it."""
+    by_label: dict[str, set[str]] = {}
+    by_object: dict[str, dict] = {}
+    for b in summary.buttons:
+        if b.get("on_screen"):
+            by_label.setdefault(b["label"].lower(), set()).add(b["on_screen"])
+            by_object.setdefault(b["on_screen"].lower(), b)
+    levels = level_scenes(summary)
+    path = level_path or ["Play"]
+    steps, taps = [], []
+    for s in case["steps"]:
+        if s["action"] == "tap_label":
+            if len(objs := by_label.get(str(s["arg"]).lower(), set())) == 1:
+                s = {**s, "arg": next(iter(objs))}
+            b = by_object.get(str(s["arg"]).lower())
+            opened = all(p.lower() in taps for p in path)
+            if b and in_level(b, levels) and not opened:
+                steps += [*({"action": "tap_label", "arg": p} for p in path), {"action": "wait", "arg": 3}]
+                taps += [p.lower() for p in path]
+            taps.append(str(s["arg"]).lower())
+        steps.append(s)
+    case["steps"] = steps
+    return case
+
+
 def check_cases(cases: object, summary: CodeSummary,
                 level_path: list[str] | None = None) -> tuple[list[dict], list[str]]:
     """Schema first, then case_problems. Returns (cases that pass both, every reason a case was dropped)."""
     good, errors = validate_cases(cases)
+    good = [repair_case(c, summary, level_path) for c in good]
     kept = []
     for c in good:
         problems = case_problems(c, summary, level_path)
@@ -175,8 +211,20 @@ def _slug(text: str) -> str:
 MOVE_COUNTER = re.compile(r"^(remaining_?)?moves?_?(count|left|s)?$|^moves?_?remaining$", re.IGNORECASE)
 # The class can say what the label does not: InGamePowerUpPanel.jesterHatShuffleButton spends a power-up.
 UNSAFE_CLASS = re.compile(r"power_?up|booster|purchase|shop|store|bundle", re.IGNORECASE)
-# Buttons of these classes are only on screen inside a level.
+# Buttons of these classes are only on screen inside a level (when the scene files do not say).
 IN_LEVEL_CLASS = re.compile(r"^(InGame|Gameplay|Hud)", re.IGNORECASE)
+
+
+def level_scenes(summary: CodeSummary) -> set[str]:
+    """The scenes the level is played in: where the classes with a move counter live (Gem-Match3: GameplayScene)."""
+    movers = [c for c in summary.counters if MOVE_COUNTER.match(re.sub(r"^(m_|_+)", "", c.rsplit(".", 1)[-1]))]
+    return {s for c in movers for s in summary.scenes.get(c.split(".")[0], [])}
+
+
+def in_level(button: dict, levels: set[str]) -> bool:
+    if levels and button.get("scenes"):
+        return set(button["scenes"]) <= levels
+    return bool(IN_LEVEL_CLASS.match(button["class"]))  # no scene files: guess from the class name
 
 
 def generate_offline(summary: CodeSummary, n: int = 10, level_path: list[str] | None = None,
@@ -193,22 +241,24 @@ def generate_offline(summary: CodeSummary, n: int = 10, level_path: list[str] | 
                       "steps": [*to_level, {"action": "wait", "arg": 2}, {"action": "swipe_board", "arg": "auto"},
                                 {"action": "wait", "arg": 2}],
                       "expect": [{"state": c, "op": "decreases"}]})
+    levels = level_scenes(summary)
     seen = set()
     for b in summary.buttons:
         if len(cases) >= n:
             break
-        label = b["label"]
-        # Same meaningful words = same button on screen: "Settings Closer" would press "Settings Button" again
-        # and pass without testing the close button. "Button" alone says nothing.
-        words = frozenset(_words(label))
-        if UNSAFE_LABEL.search(label) or UNSAFE_CLASS.search(b["class"]) or not words or words in seen:
+        label, where = b["label"], b.get("on_screen")
+        # Same object, or same meaningful words = same button on screen: "Settings Closer" would press "Settings
+        # Button" again and pass without testing the close button. "Button" alone says nothing.
+        key = where or frozenset(_words(label))
+        if (UNSAFE_LABEL.search(label) or UNSAFE_LABEL.search(where or "") or UNSAFE_CLASS.search(b["class"])
+                or not _words(label) or key in seen):
             continue
-        seen.add(words)
+        seen.add(key)
         # The level needs a few seconds before its buttons take a tap (the board slides in first).
-        before = [*to_level, {"action": "wait", "arg": 4}] if IN_LEVEL_CLASS.match(b["class"]) else []
+        before = [*to_level, {"action": "wait", "arg": 4}] if in_level(b, levels) else []
         cases.append({"id": f"open-{_slug(label)}", "title": f"Pressing '{label}' does not crash the game",
                       "source": f"{b['class']}.{b['field']} -> {b['handler'] or '?'}",
-                      "steps": [*before, {"action": "tap_label", "arg": label}, {"action": "wait", "arg": 1},
+                      "steps": [*before, {"action": "tap_label", "arg": where or label}, {"action": "wait", "arg": 1},
                                 {"action": "back"}],
                       "expect": []})
     good, _ = validate_cases(cases[:n])
