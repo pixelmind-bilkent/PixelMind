@@ -318,7 +318,8 @@ namespace PixelMind.Bridge
                     var t = TextOf(g);
                     if (t == null) continue;
                     inButton.Add(g);
-                    // A toggle keeps both "On" and "Off": the label is the one that shows.
+                    // The label is the first text the player can see. A text hidden behind an image (a toggle that
+                    // slides over "On" to show "Off") still counts: alpha cannot tell, the ui has no depth test.
                     if (label.Length == 0 && t.Trim().Length > 0 && Shows(g)) label = t.Trim();
                 }
                 var path = PathOf(s.transform);
