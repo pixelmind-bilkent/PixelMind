@@ -1,6 +1,6 @@
 # PixelMind roadmap
 
-Written 2026-12-19 for the team **and for each member's Claude**. Read [../CLAUDE.md](../CLAUDE.md) first
+Written 2026-12-19 for the team. Read [../CONTRIBUTING.md](../CONTRIBUTING.md) first
 (hard rules, setup, repo map). This file holds the decisions, the current state (what is verified and what is
 not), the demo plan, the contracts between work packages, and each person's tasks with acceptance criteria.
 When you finish a task, update its row here in the same PR.
@@ -99,7 +99,7 @@ What the script does (`unity/games/gemmatch3/patch_game.py`, idempotent):
 5. Builds with `PixelMind.Bridge.Editor.PixelMindBuild.MacOS` (Mono, 540x960, dev build) and copies
    `Assets/Data` next to the `.app` (the game reads data relative to the folder that holds the `.app`).
 
-Notes for Claude:
+Build notes:
 - Unity batch mode: `Unity -batchmode -nographics -quit -projectPath <p> -logFile <f> [-executeMethod ...]`.
   Check `error CS` in the log. A full first import takes 10–20 min; later builds ~1–2 min.
 - Keep the game window unfocused: the Bridge sets `runInBackground`; never steal focus or click the user's
