@@ -346,9 +346,9 @@
       <div class="stat"><b>6 / 6</b><span>injected bugs caught on our Unity test game</span></div>
       <div class="stat"><b>≈ 4 min</b><span>for a 200-step run, rule-based agent</span></div>
       <div class="stat"><b>$0.00</b><span>model cost of that run: no model call needed</span></div>
-      <div class="stat"><b>5 / 5</b><span>bugs found in our first fake game</span></div>
+      <div class="stat"><b>12 / 12</b><span>bug runs caught by our agent, against 8&nbsp;/&nbsp;12 for random taps</span></div>
     </div>
-    <p class="footnote">Measured on 20 Dec 2026 on Gem-Match3 with bugs we injected ourselves. On a commercial game (Royal Kingdom) no oracle has fired yet.</p>
+    <p class="footnote">Measured on 20 Dec 2026 on Gem-Match3 with bugs we injected ourselves: one game, two runs per bug, and the agent tuned on the same game, so these are first numbers. On a commercial game (Royal Kingdom) no oracle has fired yet.</p>
   </div>
 </div>
 
@@ -443,9 +443,10 @@
     <div class="card timeline reveal">
       <div class="row"><time>Dec 2026</time><div><h3>Agent, oracles and reports</h3><p>The full loop ran on our first fake game with five injected bugs and found all five.</p></div><span class="badge b-ok">done</span></div>
       <div class="row"><time>19–20 Dec 2026</time><div><h3>PixelMind Bridge in a Unity game</h3><p>On Gem-Match3 with six injected bugs, a 200-step rule-based run catches all six in about four minutes.</p></div><span class="badge b-ok">done</span></div>
-      <div class="row"><time>20 Dec 2026</time><div><h3>Test cases from code</h3><p>Cases generated from the game's C# code run through the Bridge; generated cases are checked against the code before they run.</p></div><span class="badge b-wip">in progress</span></div>
+      <div class="row"><time>20 Dec 2026</time><div><h3>Test cases from code</h3><p>Cases generated from the game's C# code and scene files run through the Bridge. Buttons hidden behind other buttons get the taps that open them, read from the click handlers. Checks can be taken from the clean build instead of from the model: not yet tried on the game.</p></div><span class="badge b-wip">in progress</span></div>
       <div class="row"><time>20 Dec 2026</time><div><h3>Vision fallback, measured against the Bridge</h3><p>First measurement on 9 frames: 78% of buttons found, 71% of texts read exactly, 0.31 s per frame.</p></div><span class="badge b-wip">in progress</span></div>
       <div class="row"><time>Dec 2026</time><div><h3>Royal Kingdom on an iPhone</h3><p>The agent plays levels from the outside, screenshots and taps only. No oracle has fired yet.</p></div><span class="badge b-wip">in progress</span></div>
+      <div class="row"><time>20 Dec 2026</time><div><h3>First benchmark</h3><p>28 runs on Gem-Match3, one injected bug per run: our agent caught 12 of 12, random taps 8 of 12, and neither gave a false alarm on the clean build. Our agent reached level 3, random taps stayed on level 1.</p></div><span class="badge b-ok">done</span></div>
       <div class="row"><time>Spring 2027</time><div><h3>Evaluation</h3><p>Recall and false alarms against a random baseline, and cost against a model-every-step agent, on at least two games.</p></div><span class="badge b-plan">planned</span></div>
     </div>
   </div>
