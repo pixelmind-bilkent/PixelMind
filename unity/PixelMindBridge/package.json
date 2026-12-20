@@ -1,0 +1,9 @@
+{
+  "name": "com.pixelmind.bridge",
+  "version": "0.1.0",
+  "displayName": "PixelMind Bridge",
+  "description": "Lets the PixelMind QA agent read a Unity game's screen, state and board and send it input, without screenshots or OCR. Listens on localhost only.",
+  "unity": "2022.3",
+  "author": { "name": "PixelMind (Bilkent CS491/492 T2622)" },
+  "dependencies": {}
+}

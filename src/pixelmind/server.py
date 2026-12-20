@@ -1,0 +1,323 @@
+"""Local web console: start a test, watch the agent play live, browse past runs.
+
+    pixelmind ui      -> http://127.0.0.1:8765
+
+One test runs at a time, in a background thread. The page polls /api/live a few times a second.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import threading
+import time
+from pathlib import Path
+
+import cv2
+from fastapi import FastAPI, HTTPException
+from fastapi.responses import FileResponse, Response
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
+
+from .config import Profile
+
+WEB = Path(__file__).parent / "web"
+PROFILES = Path("profiles")
+RUNS = Path("runs")
+MAX_COUNTERS = 40  # the Bridge reflects hundreds of numbers: the page shows the ones that moved last
+
+
+def _short_path(path: str) -> str:
+    """'Canvas/Main Menu/Top Bar/Coin Button' -> 'Top Bar/Coin Button': enough to tell two buttons apart."""
+    return "/".join(path.split("/")[-2:])
+
+
+def _cell_at(x: float, y: float, positions: list, cols: int, reach: float) -> list[int] | None:
+    """The board cell whose centre is nearest to a screen point, as [row, col], or None if none is close."""
+    if not positions:
+        return None
+    i = min(range(len(positions)), key=lambda k: (positions[k][0] - x) ** 2 + (positions[k][1] - y) ** 2)
+    if (positions[i][0] - x) ** 2 + (positions[i][1] - y) ** 2 > reach**2:
+        return None
+    return [i // cols, i % cols]
+
+
+def bridge_summary(state, action=None) -> dict | None:
+    """What the game itself reported for this step (PixelMind Bridge), in the shape the page draws.
+
+    None for devices without the Bridge: the page then hides the panel. The swap the agent chose is marked on
+    the board, so a viewer sees the move in the game's own data and not only as a line on the screenshot.
+    """
+    snap = getattr(state, "bridge", None)
+    if not snap:
+        return None
+    ui = snap.get("ui", {})
+    out = {
+        "scene": ui.get("scene"),
+        "screens": [s.rsplit("/", 1)[-1] for s in ui.get("screens", [])],
+        "elements": [{"label": e.get("label") or "", "path": _short_path(e.get("path", "")),
+                      "kind": e.get("kind", ""), "interactable": bool(e.get("interactable", True)),
+                      "covered_by": _short_path(e["covered_by"]) if e.get("covered_by") else None}
+                     for e in ui.get("elements", [])[:60]],
+        "board": None,
+    }
+    b = (snap.get("board") or {}).get("board")
+    if b and b.get("cells"):
+        board = {"rows": b["rows"], "cols": b["cols"], "cells": b["cells"],
+                 "accepts_input": bool(b.get("accepts_input", True)), "moves_left": b.get("moves_left", -1),
+                 "swap": None}
+        pos = b.get("positions") or []
+        if action is not None and action.kind == "swipe" and len(pos) > 1:
+            sx, sy = getattr(state, "bridge_scale", (1.0, 1.0))
+            pitch = abs(pos[1][0] - pos[0][0]) or abs(pos[-1][1] - pos[0][1]) or 1.0
+            ends = [_cell_at(x / sx, y / sy, pos, b["cols"], 0.6 * pitch)
+                    for x, y in ((action.x, action.y), (action.x2, action.y2))]
+            if all(ends):
+                board["swap"] = ends
+        out["board"] = board
+    return out
+
+
+class Live:
+    """What the page needs to draw the current moment. Written by the agent thread, read by requests."""
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.reset(None)
+
+    def reset(self, profile: Profile | None, file: str | None = None):
+        self.running = profile is not None
+        self.profile_file = file
+        self.profile = profile.name if profile else None
+        self.strategy = profile.decision.strategy if profile else None
+        self.frame_jpeg: bytes | None = None
+        self.frame_id = 0
+        self.event: dict = {}
+        self.log: list[dict] = []
+        self.findings: list[dict] = []
+        self.run_dir: str | None = None
+        self.error: str | None = None
+        self.agent = None
+        self.started = time.time()
+        self.layers: dict[str, int] = {}  # decisions per layer so far
+        self.counters: dict[str, float] = {}
+        self.counter_moved: dict[str, int] = {}  # counter -> last step where its value changed
+
+    def update(self, ev: dict) -> None:
+        frame, state, d = ev["frame"], ev["state"], ev["decision"]
+        h, w = frame.shape[:2]
+        small = cv2.resize(frame, (540, int(h * 540 / w)), interpolation=cv2.INTER_AREA)
+        _, buf = cv2.imencode(".jpg", small[:, :, ::-1], [cv2.IMWRITE_JPEG_QUALITY, 82])
+        target = d.action.target if d else None
+        info = {
+            "step": ev["step"], "max_steps": ev["max_steps"], "mode": ev["mode"], "screens": ev["screens"],
+            "bugs": ev["bugs"], "cost": ev["cost"], "escalation_rate": ev["escalation_rate"],
+            "texts": state.texts[:8], "new_screen": state.is_new, "note": ev["note"], "aspect": f"{w} / {h}",
+            "elements": [{"id": e.id, "label": e.label, "kind": e.kind, "target": e.id == target,
+                          "box": [e.box[0] / w, e.box[1] / h, e.box[2] / w, e.box[3] / h]} for e in state.elements],
+            "action": None, "bridge": bridge_summary(state, d.action if d else None),
+        }
+        for name, value in state.counters.items():
+            if name in self.counters and self.counters[name] != value:
+                self.counter_moved[name] = ev["step"]
+        self.counters = dict(state.counters)
+        order = sorted(self.counters, key=lambda n: (-self.counter_moved.get(n, -1), n))[:MAX_COUNTERS]
+        info["counters"] = [{"name": n, "value": self.counters[n], "moved": self.counter_moved.get(n) == ev["step"]}
+                            for n in order]
+        if d is not None:
+            self.layers[d.layer] = self.layers.get(d.layer, 0) + 1
+        info["layers"] = dict(self.layers)
+        if d is not None:
+            a = d.action
+            info["action"] = {
+                "text": a.describe(), "kind": a.kind, "layer": d.layer, "confidence": d.confidence,
+                "fast_confidence": d.fast_confidence, "reason": d.reason, "cost": d.cost_usd,
+                "latency": d.latency_s, "point": [a.x / w, a.y / h] if a.kind == "tap" else None,
+            }
+        with self.lock:
+            self.frame_jpeg, self.frame_id, self.event, self.run_dir = buf.tobytes(), self.frame_id + 1, info, ev["run_dir"]
+            line = {"step": ev["step"], "text": info["action"]["text"] if d else ev["note"],
+                    "layer": d.layer if d else "system", "p": d.confidence if d and d.layer == "fast" else None,
+                    "new_screen": state.is_new}
+            self.log = (self.log + [line])[-300:]
+            for f in ev["new_findings"]:
+                self.findings.append({"title": f.title, "severity": f.severity, "oracle": f.oracle,
+                                      "detail": f.detail, "step": f.step, "repro": f.repro_steps,
+                                      "clip": f.video, "needs_review": f.needs_review})
+
+    def snapshot(self) -> dict:
+        with self.lock:
+            return {"running": self.running, "profile": self.profile, "profile_file": self.profile_file,
+                    "strategy": self.strategy,
+                    "frame_id": self.frame_id, "event": self.event, "log": self.log[-60:],
+                    "findings": self.findings, "run": _run_id(self.run_dir), "error": self.error,
+                    "elapsed": time.time() - self.started}
+
+
+def _run_id(run_dir: str | None) -> str | None:
+    return str(Path(run_dir).relative_to(RUNS)) if run_dir else None
+
+
+live = Live()
+app = FastAPI(title="PixelMind")
+
+
+class StartRequest(BaseModel):
+    profile: str
+    strategy: str | None = None
+
+
+@app.get("/")
+def index():
+    return FileResponse(WEB / "index.html")
+
+
+@app.get("/api/options")
+def options():
+    profiles = []
+    for f in sorted(PROFILES.glob("*.yaml")):
+        try:
+            p = Profile.load(f)
+        except Exception:  # noqa: BLE001, S112 - a broken profile should not break the page
+            continue
+        target = p.title or p.device.package or "Android app"
+        profiles.append({"file": f.name, "name": p.name, "target": target, "device": p.device.type,
+                         "steps": p.budget.max_steps, "strategy": p.decision.strategy, "bugs": p.device.bugs,
+                         "problem": _unity_problem(p)})
+    devices = []
+    try:
+        import adbutils
+
+        devices = [{"serial": d.serial, "model": d.prop.model} for d in adbutils.adb.device_list()]
+    except Exception:  # noqa: BLE001, S110 - no adb server / no device is normal
+        pass
+    return {"profiles": profiles, "devices": devices, "has_key": bool(os.environ.get("OPENROUTER_API_KEY"))}
+
+
+def _unity_problem(profile: Profile) -> str | None:
+    """Why a Unity profile cannot start right now, in words for the page. None = ready (or not a Unity profile)."""
+    if profile.device.type != "unity":
+        return None
+    if profile.device.app:
+        if not Path(profile.device.app).expanduser().exists():
+            return (f"Game build not found at {profile.device.app}. Build the test game first "
+                    "(scripts/setup_gemmatch3.sh), then try again.")
+        return None
+    import socket
+
+    try:
+        socket.create_connection(("127.0.0.1", profile.device.bridge_port), timeout=0.5).close()
+    except OSError:
+        return ("Unity game not reachable. Open the project in Unity and press Play "
+                "(the PixelMind Bridge package must be installed), then try again.")
+    return None
+
+
+@app.post("/api/runs")
+def start(req: StartRequest):
+    if live.running:
+        raise HTTPException(409, "A test is already running. Stop it first.")
+    path = PROFILES / Path(req.profile).name
+    if not path.exists():
+        raise HTTPException(404, f"No profile named {req.profile}")
+    profile = Profile.load(path)
+    if req.strategy:
+        profile.decision.strategy = req.strategy
+    if profile.decision.strategy in ("hierarchical", "fast_only", "vlm_every_step") and not os.environ.get(
+        "OPENROUTER_API_KEY"
+    ):
+        profile.decision.strategy = "heuristic"
+    if profile.device.type == "android":
+        import adbutils
+
+        try:
+            phones = adbutils.adb.device_list()
+        except Exception:  # noqa: BLE001 - adb server not running / not installed
+            phones = []
+        if not phones:
+            raise HTTPException(400, "No Android phone found. Plug it in, turn on USB debugging and "
+                                     "tap Allow on the phone, then try again.")
+    if profile.device.type == "ios":
+        import httpx
+
+        try:
+            httpx.get(f"{profile.device.wda_url}/status", timeout=3).raise_for_status()
+        except httpx.HTTPError:
+            raise HTTPException(400, "iPhone not reachable. Start WebDriverAgent with scripts/ios_wda.sh, "
+                                     "keep the phone unlocked, then try again.") from None
+    problem = _unity_problem(profile)
+    if problem:
+        raise HTTPException(400, problem)
+    live.reset(profile, path.name)
+
+    def work():
+        from .agent import Agent
+
+        try:
+            agent = Agent(profile, on_step=live.update)
+            live.agent = agent
+            agent.run()
+            if agent.error and profile.device.type == "unity":
+                live.error = ("Lost the connection to the game. The report so far is saved. "
+                              "Check that the game is still open and start a new test.")
+            elif agent.error:
+                live.error = ("Lost the connection to the phone. The report so far is saved. "
+                              "Check the cable, unlock the phone and start a new test.")
+        except Exception as e:  # noqa: BLE001 - show it on the page instead of killing the thread silently
+            live.error = f"The test stopped: {e or type(e).__name__}"
+            import traceback
+
+            traceback.print_exc()  # the console's terminal keeps the full stack for debugging
+        finally:
+            live.running = False
+
+    threading.Thread(target=work, daemon=True).start()
+    return {"ok": True, "strategy": profile.decision.strategy}
+
+
+@app.post("/api/stop")
+def stop():
+    if live.agent is not None:
+        live.agent.stop_requested = True
+    return {"ok": True}
+
+
+@app.get("/api/live")
+def live_state():
+    return live.snapshot()
+
+
+@app.get("/api/live/frame.jpg")
+def live_frame():
+    if live.frame_jpeg is None:
+        raise HTTPException(404)
+    return Response(live.frame_jpeg, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
+
+
+@app.get("/api/runs")
+def runs():
+    out = []
+    for s in sorted(RUNS.glob("*/summary.json"), key=lambda p: p.stat().st_mtime, reverse=True)[:40]:
+        summary = json.loads(s.read_text())
+        out.append({"id": s.parent.name, "profile": summary["profile"], "strategy": summary["strategy"],
+                    "bugs": summary["findings"], "steps": summary["steps"], "screens": summary["screens"],
+                    "cost": summary["cost_usd"]["total"], "escalation_rate": summary["escalation_rate"],
+                    "when": s.stat().st_mtime})
+    return out
+
+
+@app.get("/api/runs/{run_id}")
+def run_detail(run_id: str):
+    d = RUNS / Path(run_id).name
+    if not (d / "summary.json").exists():
+        raise HTTPException(404)
+    findings = json.loads((d / "findings.json").read_text())
+    return {"summary": json.loads((d / "summary.json").read_text()),
+            "findings": [{"title": f["title"], "severity": f["severity"], "oracle": f["oracle"],
+                          "detail": f["detail"], "step": f["step"], "repro": f["repro_steps"],
+                          "clip": f["video"], "needs_review": f["needs_review"]} for f in findings]}
+
+
+RUNS.mkdir(exist_ok=True)
+app.mount("/runs", StaticFiles(directory=RUNS), name="runs")
+app.mount("/static", StaticFiles(directory=WEB), name="static")

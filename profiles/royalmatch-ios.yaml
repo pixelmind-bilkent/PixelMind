@@ -1,0 +1,50 @@
+# Royal Match (Dream Games), installed from the App Store on an iPhone running WebDriverAgent (docs/ios-setup.md).
+# Black-box: the agent only sees screenshots and taps, like a player. It never taps prices or "Buy"
+# (the default avoid list on real devices) and comes back if an ad or store page opens.
+name: royalmatch-ios
+title: Royal Match (iPhone)
+modes: [exploratory]
+game: match3                       # play the board: offer legal swaps
+level_text: Hamle                  # Turkish UI: "Moves" box, only visible inside a level
+# Never tap these (on top of the real-money list): they spend boosters, coins or lives.
+avoid:
+  - '^\+?\d{1,3}$'                 # count badges on booster buttons (14, 5, 2 ...)
+  - 'devam et\s*\d'                # "Devam Et 900": continue for coins
+  - 'kar[ıi][sş]t[ıi]r'             # "Karıştır": shuffle booster
+  - 'g[üu][çc]lendirici'            # booster picker before a level
+  - '\bcan\b|\bcanlar|lives?\b|hearts?'  # buy / ask for lives
+# Press these first so levels actually get played (the avoid list still wins: "Devam Et 900" is never pressed).
+prefer:
+  - '^oyna$|^ba[şs]la'              # play / start
+  - '^b[öo]l[üu]m\s*\d+$'          # "Bölüm 7": start the next level
+  - '^harika|^tamam|^topla'         # great / ok / collect after a level (never "Devam Et": it can cost coins)
+  - '^atla$'                        # skip a cutscene
+# Out of moves or level failed: stop and leave the phone alone, so no life is lost by giving up.
+stop_on:
+  - 'devam\s*et\s*\d|devam\s*et\?|hamle daha ekle'  # out of moves: "Devam Et? ... Devam Et 900"
+  - 'tekrar dene|ba[şs]ar[ıi]s[ıi]z|kaybett|pes et|vazge[çc]'  # retry / failed / lost / give up
+
+# Official help center (Turkish, like the phone's UI): passages about what is on screen go to Qwen-VL.
+knowledge:
+  - type: helpshift
+    url: https://dreamgames.helpshift.com/hc/tr/3-royal-match/
+    sections: [gameplay, items, events, in-app-purchases, game-progress]
+
+device:
+  type: ios
+  package: com.dreamgames.royalmatch   # iOS bundle id; check with: curl -s localhost:8100/wda/activeAppInfo
+  settle_seconds: 1.2              # Unity menus animate; give them time before the next screenshot
+
+budget:
+  max_minutes: 15
+  max_cost_usd: 0.30
+  max_steps: 150
+
+decision:
+  strategy: hierarchical
+  confidence_threshold: 0.3
+  stuck_after_steps: 8
+
+oracles:
+  freeze_seconds: 10
+  soft_lock_steps: 30

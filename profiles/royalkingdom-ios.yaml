@@ -1,0 +1,56 @@
+# Royal Kingdom (Dream Games), installed from the App Store on an iPhone running WebDriverAgent (docs/ios-setup.md).
+# Black-box: the agent only sees screenshots and taps, like a player. It never taps prices or "Buy"
+# (the default avoid list on real devices) and comes back if an ad or store page opens.
+name: royalkingdom-ios
+title: Royal Kingdom (iPhone)
+modes: [exploratory]
+game: match3                       # play the board: offer legal swaps
+level_text: Hamle                  # Turkish UI: "Moves" box, only visible inside a level
+# Never tap these (on top of the real-money list): they spend boosters, coins or lives.
+avoid:
+  - '^\+?\d{1,3}$'                 # count badges on booster buttons (14, 5, 2 ...)
+  - 'devam et\s*\d'                # "Devam Et 900": continue for coins
+  - 'kar[ıi][sş]t[ıi]r'             # "Karıştır": shuffle booster
+  - 'g[üu][çc]lendirici'            # booster picker before a level
+  - '\bcan\b|\bcanlar|lives?\b|hearts?'  # buy / ask for lives
+  - '^mesaj$|mesaj yaz|takımdan ayr|tak[ıi]m[ıi] terk|^ayr[ıi]l$|^olu[şs]tur$'  # team: never chat, leave or create one
+# Press these first so levels actually get played (the avoid list still wins: "Devam Et 900" is never pressed).
+prefer:
+  - '^oyna$|^ba[şs]la|^tekrar dene$'  # play / start / retry a lost level
+  - '^b[öo]l[üu]m\s*\d+$'          # "Bölüm 7": start the next level
+  - '^harika|^tamam|^topla'         # great / ok / collect after a level (never "Devam Et": it can cost coins)
+  - '^atla$'                        # skip a cutscene
+wander_limit: 8                    # menus are explored, but after 8 aimless steps go back to playing
+# Out of moves: never pay coins to continue. Close the offer (its red X) and lose the level, like a player.
+give_up_on:
+  - 'devam\s*et\s*\d|devam\s*et\?|hamle daha ekle'   # "Devam Et? ... 5 hamle daha ekle ... Devam Et 900"
+give_up_tap: [0.906, 0.254]        # the red X of that dialog on a 828x1792 iPhone 11 screenshot
+# Stop and leave the phone alone if a purchase sheet for lives shows up (never buy lives).
+stop_on:
+  - 'can sat[ıi]n al|canlar[ıi] doldur'
+  - 'can[ıi]n kalmad|yeni can i[çc]in'   # no lives left: stop, the supervisor waits for the refill
+
+# Official help center (Turkish, like the phone's UI): passages about what is on screen go to Qwen-VL.
+knowledge:
+  - type: helpshift
+    url: https://dreamgames.helpshift.com/hc/tr/6-royal-kingdom-1676903479/
+    sections: [gameplay, items, events, in-app-purchases, game-progress]
+
+device:
+  type: ios
+  package: com.dreamgames.royalkingdom
+  settle_seconds: 1.2              # Unity menus animate; give them time before the next screenshot
+
+budget:
+  max_minutes: 15
+  max_cost_usd: 0.30
+  max_steps: 150
+
+decision:
+  strategy: hierarchical
+  confidence_threshold: 0.3
+  stuck_after_steps: 8
+
+oracles:
+  freeze_seconds: 10
+  soft_lock_steps: 30

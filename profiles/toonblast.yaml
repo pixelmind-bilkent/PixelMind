@@ -1,0 +1,25 @@
+# Toon Blast (Peak), installed from the Play Store on a phone with USB debugging on.
+# Black-box: the agent only sees screenshots and taps, like a player. It never taps prices or "Buy"
+# (the default avoid list for Android) and comes back if an ad or store page opens.
+name: toonblast
+title: Toon Blast
+modes: [exploratory]
+
+device:
+  type: android
+  package: net.peakgames.toonblast
+  settle_seconds: 1.2              # Unity menus animate; give them time before the next screenshot
+
+budget:
+  max_minutes: 15
+  max_cost_usd: 0.30
+  max_steps: 150
+
+decision:
+  strategy: hierarchical
+  confidence_threshold: 0.3
+  stuck_after_steps: 8
+
+oracles:
+  freeze_seconds: 10
+  soft_lock_steps: 30

@@ -1,0 +1,29 @@
+# Gem-Match3 with our injected bugs (unity/games/gemmatch3/PixelMindBugs.cs). Everything else comes from
+# gemmatch3.yaml. docs/gemmatch3-bugs.md says how to trigger each bug by hand.
+#   pixelmind run profiles/gemmatch3-bugs.yaml --strategy heuristic       all six bugs on
+#   pixelmind bench-unity profiles/gemmatch3-bugs.yaml --bugs all         each bug alone, plus the clean game
+extends: gemmatch3.yaml
+name: gemmatch3-bugs
+title: Gem-Match3 with injected bugs
+
+device:
+  bugs: [crash_settings, freeze_fortune, softlock_level_end, missing_texture, free_coins, wrong_moves]
+
+# Benchmark: which finding counts as catching which bug. "oracle: words" asks for the words in the finding,
+# because the game has crashes of its own.
+ground_truth:
+  crash_settings: ["crash: injected: settings"]
+  freeze_fortune: [freeze]
+  softlock_level_end: [soft_lock]
+  missing_texture: [rendering]
+  free_coins: ["invariant: booster"]
+  wrong_moves: ["invariant: a swap that moves tiles"]
+
+# What Gem-Match3 does wrong without our help, in the build that we make. PixelMind reported all of these on
+# 19 Dec 2026 and we read the code for each. docs/gemmatch3-bugs.md has the details.
+known_findings:
+  - "crash: CoinResourceBar.DoOnClick"
+  - "crash: ProgressBarPanel."       # three places in this class
+  - "crash: InAppPurchasePanel.BuyBundle"
+  - "crash: TNTRocketMergeAction.Execute"
+  - "invariant: combining two boosters"

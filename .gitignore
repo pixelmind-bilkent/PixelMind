@@ -1,0 +1,21 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+.env
+runs/
+*.egg-info/
+.DS_Store
+.cache/
+
+# Local only, never in this public repo: reports with student ids, screenshots of commercial games,
+# and Unity build output. Share reports through the team drive.
+docs/*.docx
+docs/report-images/
+unity/**/Library/
+unity/**/Temp/
+Builds/
+
+# Team handoff notes, shared on WhatsApp, never pushed
+handoff/

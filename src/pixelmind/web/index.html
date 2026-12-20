@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PixelMind</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header class="bar">
+  <h1 class="brand">PixelMind</h1>
+  <nav class="views" aria-label="Views">
+    <button class="view on" data-view="live">Test bench</button>
+    <button class="view" data-view="history">Past tests</button>
+  </nav>
+  <form class="controls" id="start-form">
+    <label>Game <select id="profile"></select></label>
+    <label>Decisions <select id="strategy">
+      <option value="hierarchical">Jev, Qwen-VL when unsure</option>
+      <option value="fast_only">Jev only</option>
+      <option value="vlm_every_step">Qwen-VL every step</option>
+      <option value="heuristic">Rule-based, no models</option>
+      <option value="random">Random taps (Monkey)</option>
+    </select></label>
+    <button type="submit" id="start" class="primary">Start test</button>
+    <button type="button" id="stop" class="ghost" hidden>Stop</button>
+  </form>
+</header>
+
+<main id="live" class="bench">
+  <section class="device" aria-label="Device screen">
+    <div class="phone">
+      <div class="screen">
+        <img id="frame" alt="">
+        <svg id="overlay" viewBox="0 0 1 1" preserveAspectRatio="none" aria-hidden="true"></svg>
+        <div id="idle" class="idle">
+          <p>Pick a game and press <b>Start test</b>.</p>
+          <p class="hint" id="device-hint"></p>
+        </div>
+      </div>
+    </div>
+    <p class="legend"><i class="sw fast"></i>chosen by Jev <i class="sw slow"></i>chosen by Qwen-VL <i class="sw seen"></i>detected element</p>
+  </section>
+
+  <section class="inside" id="inside" aria-label="What the game reports" hidden>
+    <h2>Inside the game</h2>
+    <p class="where" id="in-where"></p>
+    <div id="board-wrap" hidden>
+      <div class="board" id="board"></div>
+      <p class="board-note" id="board-note"></p>
+    </div>
+    <h3>Counters</h3>
+    <dl class="counters" id="counters"></dl>
+    <p class="more" id="counters-more"></p>
+    <h3>Buttons</h3>
+    <ul class="elements" id="elements"></ul>
+  </section>
+
+  <section class="mind" aria-label="What the agent is doing">
+    <div class="now">
+      <p class="now-label" id="now-label">Waiting</p>
+      <p class="now-action" id="now-action">No test running</p>
+      <p class="now-why" id="now-why"></p>
+      <div class="confidence" id="confidence" hidden>
+        <div class="track"><div class="fill" id="conf-fill"></div><div class="threshold" id="conf-threshold"></div></div>
+        <p id="conf-text"></p>
+      </div>
+    </div>
+    <dl class="numbers">
+      <div><dt>Step</dt><dd id="n-step">0</dd></div>
+      <div><dt>Screens found</dt><dd id="n-screens">0</dd></div>
+      <div><dt>Sent to Qwen-VL</dt><dd id="n-esc">0%</dd></div>
+      <div><dt>Model cost</dt><dd id="n-cost">$0.000</dd></div>
+    </dl>
+    <div class="progress"><div id="progress-fill"></div></div>
+    <p class="layers" id="layers"></p>
+    <ol class="log" id="log" aria-live="off"></ol>
+  </section>
+
+  <section class="bugs" aria-label="Bugs found">
+    <h2>Bugs <span id="bug-count">0</span></h2>
+    <ol id="bug-list" class="bug-list"></ol>
+    <p class="empty" id="bug-empty">Bugs show up here the moment an oracle catches one.</p>
+  </section>
+</main>
+
+<main id="history" class="history" hidden>
+  <table>
+    <thead><tr><th>When</th><th>Game</th><th>Decisions</th><th>Bugs</th><th>Steps</th><th>Screens</th><th>Sent to VLM</th><th>Cost</th></tr></thead>
+    <tbody id="runs"></tbody>
+  </table>
+  <section class="run-detail" id="run-detail" hidden>
+    <h2 id="run-title"></h2>
+    <ol class="bug-list wide" id="run-bugs"></ol>
+  </section>
+</main>
+
+<template id="bug-tpl">
+  <li class="bug">
+    <img class="clip" alt="Recording of the steps before the bug" loading="lazy">
+    <div>
+      <p class="bug-title"></p>
+      <p class="bug-detail"></p>
+      <details><summary>Steps to reproduce</summary><ol class="repro"></ol></details>
+    </div>
+  </li>
+</template>
+<script src="/static/app.js"></script>
+</body>
+</html>

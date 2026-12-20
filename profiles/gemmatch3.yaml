@@ -1,0 +1,64 @@
+# Gem-Match3 (github.com/Rimaethon/Gem-Match3, CC BY-NC-ND 4.0) with the PixelMind Bridge package inside.
+# The game and our changes to it live outside this repo (~/Developer/GemMatch3); see docs/roadmap.md
+# ("Unity test game") for the clone, the patches and the build. Never commit the game here.
+# No OCR: the game reports its buttons, texts, counters and board through the Bridge; board moves go through
+# the adapter's IPixelMindSwipe (the game's own swipe event), buttons through uGUI pointer events.
+name: gemmatch3
+title: Gem-Match3 (Unity, PixelMind Bridge)
+game: unity_match3
+modes: [smoke, exploratory]
+
+# The level loop. Labels are the ones the Bridge reports (a button's first text, or its object name).
+# Inside a level the agent may only swap tiles or press these, so boosters and settings stay untouched.
+prefer:
+  - "^Continue$"            # Level Completed panel: back to the main menu
+  - "^Play Again$"          # Try Again panel: play the level again
+  - "^Play$"                # Level panel: start the level
+  - "^Level \\d+$"           # main menu: open the Level panel
+  - "^Close Panel Button$"  # No Moves Left panel: decline the offer (asked twice), then Play Again shows
+avoid:
+  - "Play On"               # No Moves Left panel: 900 coins for 5 more moves
+  - "\\d[.,]\\d+ ?[A-Z]{3}\\b"  # a price ("0.0 TRY"): the shop's buy buttons. A desktop build has no store, we still keep off
+explore_first: 12           # after each level, look around the menus for 12 steps before the next one
+look_around: 6              # and on each menu screen try up to 6 buttons once (the boosters of the level panel)
+
+# The game's own values that become counters (reports and invariants use these names). All four were read
+# from the built game on 19 Dec 2026.
+state_counters:
+  moves_left: LevelManager._moveCount
+  coins: SaveManager._userData.coinAmount
+  hearts: SaveManager._userData.heartAmount
+  stars: SaveManager._userData.starAmount
+
+# Rules the game must keep. The clean game is checked with them too.
+invariants:
+  # board_changes counts how often the tiles changed. A swap that the game refuses changes nothing and is free.
+  # board_still counts the looks since the tiles last changed: a swap sent while tiles still fall is not judged.
+  - name: a swap that moves tiles uses one move
+    after_action: "tile at row(?!.*combine)"   # a swap chosen by the board solver, two boosters apart
+    expr: "after.moves_left < before.moves_left or after.board_changes == before.board_changes or before.board_still < 1"
+  # Fails on the clean game: InputHandler returns before it counts the move when two boosters are merged.
+  - name: combining two boosters uses one move
+    after_action: "tile at row.*combine"
+    expr: "after.moves_left < before.moves_left or after.board_changes == before.board_changes or before.board_still < 1"
+  - name: selecting a booster does not change the coins
+    after_action: "(TNT|LightBall|HorizontalRocket)Button"
+    expr: "after.coins == before.coins"
+
+device:
+  type: unity
+  bridge_port: 8790
+  settle_seconds: 0.4
+  app: ~/Developer/GemMatch3/Builds/GemMatch.app
+  # Every run starts from the save that comes with the game (level 1, 14100 coins).
+  fresh_data:
+    ~/Developer/GemMatch3/Assets/Data: ~/Developer/GemMatch3/Builds/Assets/Data
+
+budget:
+  max_minutes: 10
+  max_cost_usd: 0.20
+  max_steps: 200
+
+decision:
+  strategy: hierarchical
+  confidence_threshold: 0.3
