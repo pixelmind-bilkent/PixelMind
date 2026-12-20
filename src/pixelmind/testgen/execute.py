@@ -177,7 +177,7 @@ class CaseRunner:
         return snap
 
     def _reset(self) -> None:
-        self.device.restart_app()
+        getattr(self.device, "clean_restart", self.device.restart_app)()
         time.sleep(self.settle_s)
         self.device.read_new_logs()  # logs from before this case belong to someone else
 
