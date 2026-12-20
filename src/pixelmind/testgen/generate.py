@@ -177,11 +177,34 @@ def parse_reply(text: str) -> object:
     if start < 0:
         raise ValueError("no JSON in the model's reply")
     end = max(text.rfind("]"), text.rfind("}"))
-    return json.loads(text[start:end + 1])
+    try:
+        return json.loads(text[start:end + 1])
+    except json.JSONDecodeError:
+        if text[start] != "[":
+            raise
+        cases = _complete_items(text[start + 1:])
+        if not cases:
+            raise
+        return cases  # a reply cut off by the token limit: the cases written in full are still good
+
+
+def _complete_items(text: str) -> list:
+    """The JSON objects of a list that are written out in full, up to where the text breaks off."""
+    dec, items, i = json.JSONDecoder(), [], 0
+    while True:
+        while i < len(text) and text[i] in " \t\r\n,":
+            i += 1
+        if i >= len(text) or text[i] != "{":
+            return items
+        try:
+            item, i = dec.raw_decode(text, i)
+        except json.JSONDecodeError:
+            return items
+        items.append(item)
 
 
 def _chat(messages: list[dict], model: str, api_key: str) -> tuple[str, float]:
-    body = {"model": model, "temperature": 0.2, "max_tokens": 4000, "usage": {"include": True},
+    body = {"model": model, "temperature": 0.2, "max_tokens": 8000, "usage": {"include": True},
             "messages": messages}
     resp = post_json(CHAT_URL, api_key, body, timeout=90)
     cost = float((resp.get("usage") or {}).get("cost") or 0.0)
