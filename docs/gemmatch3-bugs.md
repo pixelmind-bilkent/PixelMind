@@ -94,7 +94,7 @@ In a separate run from the console with all six bugs on, the rule-based agent fo
 
 ### Again after the level fix (20 December 2026, evening)
 
-The run above had a flaw that we found later. After each crash the agent restarts the game, and the restart
+The benchmark above had a flaw that we found later. After each crash the agent restarts the game, and the restart
 copied the clean save back, so every run went back to level 1 and never reached level 2 (fixed in PR 60). We
 ran the same command again on the evening of 20 December. Same build, same settings: 150 steps per run, two
 seeds, 28 runs, no model, so no cost.
@@ -119,9 +119,10 @@ seeds, 28 runs, no model, so no cost.
 
 What changed, and what it means:
 
-- The rule-based agent still catches every bug. Its first steps moved, because a run now goes on to the next
-  level instead of starting over: `softlock_level_end` comes later (114 instead of 82), `freeze_fortune`
-  earlier (9 instead of 32). With two seeds per bug these steps vary a lot from run to run.
+- The rule-based agent still catches every bug. The steps at which it first catches them moved:
+  `softlock_level_end` later (114 instead of 82), `freeze_fortune` earlier (9 instead of 32). A run now goes on
+  to the next level instead of starting over, which changes the order of screens, but with two seeds per bug
+  these steps also vary a lot from run to run, so we do not read a cause into each one.
 - Random taps stay on level 1 in every run, as before. They caught more bugs this time (8 instead of 6), and
   that difference is within what two seeds can give.
 - The "other finding" of the rule-based agent is a game crash that we had not seen before
