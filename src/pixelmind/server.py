@@ -107,7 +107,8 @@ class Live:
         frame, state, d = ev["frame"], ev["state"], ev["decision"]
         h, w = frame.shape[:2]
         small = cv2.resize(frame, (540, int(h * 540 / w)), interpolation=cv2.INTER_AREA)
-        _, buf = cv2.imencode(".jpg", small[:, :, ::-1], [cv2.IMWRITE_JPEG_QUALITY, 82])
+        # The frame was a JPEG once already (Bridge, adb). A second low quality pass makes it look blurred.
+        _, buf = cv2.imencode(".jpg", small[:, :, ::-1], [cv2.IMWRITE_JPEG_QUALITY, 93])
         target = d.action.target if d else None
         info = {
             "step": ev["step"], "max_steps": ev["max_steps"], "mode": ev["mode"], "screens": ev["screens"],
