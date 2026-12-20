@@ -681,6 +681,9 @@
     el.innerHTML = `<svg viewBox="0 0 7 7" shape-rendering="crispEdges"><rect width="7" height="7" fill="${bg}"/><g fill="${fg}">${cells}</g></svg>`;
   });
 
+  // SVG animations ignore the CSS reduced-motion rule: stop the loop's orbiting dot here.
+  if (reduce) document.querySelectorAll("animateMotion").forEach(m => m.remove());
+
   // ---- reveal on scroll ----
   const io = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { e.target.classList.add("on"); io.unobserve(e.target); } }), { threshold: .12 });
   document.querySelectorAll(".reveal").forEach(el => io.observe(el));
