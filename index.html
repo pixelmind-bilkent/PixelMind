@@ -250,6 +250,7 @@
   .avatar { width: 56px; height: 56px; border-radius: 16px; overflow: hidden; margin-bottom: 16px;
             box-shadow: inset 0 0 0 1px rgba(0,0,0,.06); }
   .avatar svg { display: block; width: 100%; height: 100%; }
+  .avatar img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: 50% 30%; }
   .person h3 { margin: 0; font-size: 1.04rem; letter-spacing: -.01em; }
   .person .id { font: .8rem var(--mono); color: var(--muted); margin: 2px 0 12px; }
   .person .wp { font: 700 .7rem var(--mono); letter-spacing: .08em; color: var(--violet); }
@@ -458,7 +459,7 @@
     <div class="team">
       <div class="card person reveal"><a class="li" href="https://www.linkedin.com/in/deniz-ccaglar/" target="_blank" rel="noopener" aria-label="Deniz Çağlar on LinkedIn" title="LinkedIn"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M4.98 3.5a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5zM3 9.75h4v11H3zM9.5 9.75h3.83v1.5h.05c.53-1 1.84-2.05 3.79-2.05 4.05 0 4.8 2.66 4.8 6.12v5.43h-4v-4.81c0-1.15-.02-2.62-1.6-2.62-1.6 0-1.84 1.25-1.84 2.54v4.89h-4z"/></svg></a><div class="avatar" data-name="Deniz Çağlar"></div><h3>Deniz Çağlar</h3><div class="id">22201738</div><div class="wp">WP1</div><p class="role">Agent core, decision layers, demo lead</p></div>
       <div class="card person reveal"><a class="li" href="https://www.linkedin.com/in/edaeylulaslan" target="_blank" rel="noopener" aria-label="Eda Eylül Aslan on LinkedIn" title="LinkedIn"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M4.98 3.5a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5zM3 9.75h4v11H3zM9.5 9.75h3.83v1.5h.05c.53-1 1.84-2.05 3.79-2.05 4.05 0 4.8 2.66 4.8 6.12v5.43h-4v-4.81c0-1.15-.02-2.62-1.6-2.62-1.6 0-1.84 1.25-1.84 2.54v4.89h-4z"/></svg></a><div class="avatar" data-name="Eda Eylül Aslan"></div><h3>Eda Eylül Aslan</h3><div class="id">22202639</div><div class="wp">WP2</div><p class="role">Test cases from code, vision fallback</p></div>
-      <div class="card person reveal"><div class="avatar" data-name="Engin Ermiş"></div><h3>Engin Ermiş</h3><div class="id">22203167</div><div class="wp">WP5</div><p class="role">Console, reporting, CI, evaluation</p></div>
+      <div class="card person reveal"><div class="avatar" data-name="Engin Ermiş" data-photo="team/engin.jpg"></div><h3>Engin Ermiş</h3><div class="id">22203167</div><div class="wp">WP5</div><p class="role">Console, reporting, CI, evaluation</p></div>
       <div class="card person reveal"><a class="li" href="https://www.linkedin.com/in/erenalp-yuca/" target="_blank" rel="noopener" aria-label="Erenalp Yuca on LinkedIn" title="LinkedIn"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M4.98 3.5a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5zM3 9.75h4v11H3zM9.5 9.75h3.83v1.5h.05c.53-1 1.84-2.05 3.79-2.05 4.05 0 4.8 2.66 4.8 6.12v5.43h-4v-4.81c0-1.15-.02-2.62-1.6-2.62-1.6 0-1.84 1.25-1.84 2.54v4.89h-4z"/></svg></a><div class="avatar" data-name="Erenalp Yuca"></div><h3>Erenalp Yuca</h3><div class="id">22201745</div><div class="wp">WP3</div><p class="role">PixelMind Bridge and oracles</p></div>
       <div class="card person reveal"><a class="li" href="https://www.linkedin.com/in/keremvarnali/" target="_blank" rel="noopener" aria-label="Kerem Varnalı on LinkedIn" title="LinkedIn"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M4.98 3.5a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5zM3 9.75h4v11H3zM9.5 9.75h3.83v1.5h.05c.53-1 1.84-2.05 3.79-2.05 4.05 0 4.8 2.66 4.8 6.12v5.43h-4v-4.81c0-1.15-.02-2.62-1.6-2.62-1.6 0-1.84 1.25-1.84 2.54v4.89h-4z"/></svg></a><div class="avatar" data-name="Kerem Varnalı"></div><h3>Kerem Varnalı</h3><div class="id">22202788</div><div class="wp">WP4</div><p class="role">Test game, adapter, injected bugs</p></div>
     </div>
@@ -499,7 +500,14 @@
 
   // ---- pixel avatars: a symmetric 5x5 pattern from the name, no photos ----
   const palette = [["#7c5cff", "#ede8ff"], ["#12a9c9", "#e0f8fd"], ["#e83a6c", "#ffe6ee"], ["#f39a1f", "#fff1dc"], ["#19b67c", "#dcf8ec"]];
+  // A photo where we have one (data-photo="team/<name>.jpg"); a pixel pattern from the name otherwise.
   document.querySelectorAll(".avatar[data-name]").forEach((el, idx) => {
+    if (el.dataset.photo) {
+      const img = new Image();
+      img.src = el.dataset.photo; img.alt = el.dataset.name; img.loading = "lazy"; img.decoding = "async";
+      el.replaceChildren(img);
+      return;
+    }
     let h = 2166136261;
     for (const ch of el.dataset.name) { h ^= ch.codePointAt(0); h = Math.imul(h, 16777619) >>> 0; }
     const [fg, bg] = palette[idx % palette.length];
