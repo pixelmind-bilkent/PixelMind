@@ -237,3 +237,31 @@ def test_profile_with_the_macos_build_also_starts_a_windows_or_linux_build(tmp_p
     mac.mkdir(parents=True)
     (mac / "Other").write_text("")
     assert UnityBridgeDevice(app=str(tmp_path / "Other.app"))._binary() == [str(mac / "Other")]
+
+
+def test_clean_save_goes_in_once_per_run_not_at_every_restart(monkeypatch, tmp_path):
+    """A restart (after a crash) must keep the levels the agent won: restoring the clean save there sent
+    Gem-Match3 back to level 1 every time, so a run never reached level 2."""
+    from pixelmind.device import unity
+
+    restores, launches = [], []
+
+    class FakeProc:
+        def poll(self):
+            return None
+
+        def terminate(self):
+            pass
+
+        def wait(self, timeout=None):
+            return 0
+
+    monkeypatch.setattr(unity, "restore_data", lambda folders: restores.append(dict(folders)))
+    monkeypatch.setattr(unity.subprocess, "Popen", lambda *a, **k: launches.append(a) or FakeProc())
+    dev = unity.UnityBridgeDevice(app=str(tmp_path / "Game.app"), fresh_data={"clean": "used"})
+    monkeypatch.setattr(dev, "_binary", lambda: ["game"])
+    monkeypatch.setattr(dev, "_wait_ready", lambda seconds: None)
+    dev.start_app()
+    dev.restart_app()
+    dev.restart_app()
+    assert len(restores) == 1 and len(launches) == 3
