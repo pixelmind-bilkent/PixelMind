@@ -23,8 +23,6 @@ device ──frame──> perception (OCR + regions) ──ScreenState JSON─�
 - **Any game from the outside** (fallback): screenshots + OCR + taps on a phone (iPhone via WebDriverAgent,
   Android via adb), used for Royal Kingdom.
 
-See [docs/roadmap.md](docs/roadmap.md) for the plan and the current verified results.
-
 ## Quick start (no phone, no API key)
 
 ```bash
@@ -48,8 +46,7 @@ clean build our agent gave 0 false alarms in 2 runs and random taps gave 1.
 With both models (one run of 80 steps on 20 December 2026) the agent found 6 of 6 injected bugs in 125 s for
 about **US$0.002**, and 4% of the steps went to Qwen-VL.
 
-We wrote the bugs ourselves and tuned the agent on the same game, so these are first numbers. The built-in
-fake game of our first prototype is not on `main`. It stays on the `feat/agent-skeleton` branch with its tests.
+We wrote the bugs ourselves and tuned the agent on the same game, so these are first numbers.
 
 ## With models (Jev + Qwen-VL)
 
@@ -72,7 +69,6 @@ Start an emulator or plug in a device (`adb devices` must list it), then copy
 | `src/pixelmind/oracles/` | crash/ANR, freeze, soft lock, rendering, invariants | FR-12..16 |
 | `src/pixelmind/report.py` | run folder, markdown, JUnit XML, video clips | FR-19..21 |
 | `profiles/` | YAML test profiles | FR-3 |
-| `docs/` | architecture decisions, research notes, roadmap | |
+| `docs/` | architecture decisions, the injected bugs, iPhone setup | |
 
-See [docs/architecture.md](docs/architecture.md) for the decisions behind this layout and
-[docs/roadmap.md](docs/roadmap.md) for the plan and who does what.
+See [docs/architecture.md](docs/architecture.md) for the decisions behind this layout.

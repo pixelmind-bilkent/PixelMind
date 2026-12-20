@@ -1,6 +1,6 @@
 # Gem-Match3 (github.com/Rimaethon/Gem-Match3, CC BY-NC-ND 4.0) with the PixelMind Bridge package inside.
-# The game and our changes to it live outside this repo (~/Developer/GemMatch3); see docs/roadmap.md
-# ("Unity test game") for the clone, the patches and the build. Never commit the game here.
+# The game and our changes to it live outside this repo (~/Developer/GemMatch3); see scripts/setup_gemmatch3.sh
+# for the clone, the patches and the build. Never commit the game here.
 # No OCR: the game reports its buttons, texts, counters and board through the Bridge; board moves go through
 # the adapter's IPixelMindSwipe (the game's own swipe event), buttons through uGUI pointer events.
 name: gemmatch3
