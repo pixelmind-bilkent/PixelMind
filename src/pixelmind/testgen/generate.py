@@ -128,14 +128,18 @@ def repair_case(case: dict, summary: CodeSummary, level_path: list[str] | None =
     steps, taps = [], []
     for s in case["steps"]:
         if s["action"] == "tap_label":
-            if len(objs := by_label.get(str(s["arg"]).lower(), set())) == 1:
+            asked = str(s["arg"]).lower()  # kept for the level-path check: "Play" may become "Play Button/Button"
+            if len(objs := by_label.get(asked, set())) == 1:
                 s = {**s, "arg": next(iter(objs))}
             b = by_object.get(str(s["arg"]).lower())
             opened = all(p.lower() in taps for p in path)
             if b and in_level(b, levels) and not opened:
-                steps += [*({"action": "tap_label", "arg": p} for p in path), {"action": "wait", "arg": 3}]
-                taps += [p.lower() for p in path]
-            taps.append(str(s["arg"]).lower())
+                for p in path:
+                    objs = by_label.get(p.lower(), set())
+                    steps.append({"action": "tap_label", "arg": next(iter(objs)) if len(objs) == 1 else p})
+                    taps.append(p.lower())
+                steps.append({"action": "wait", "arg": 3})
+            taps += [asked, str(s["arg"]).lower()]
         steps.append(s)
     case["steps"] = steps
     return case

@@ -160,9 +160,13 @@ def test_llm_cases_are_repaired_with_what_the_scene_files_say():
         {"id": "text", "title": "t", "steps": [{"action": "wait", "arg": 1}],
          "expect": [{"text": "Play Button/Button", "op": "visible"}]},
     ]
-    kept, errors = check_cases(cases, summary, ["Level 1", "Play"])
+    cases.append({"id": "opened", "title": "t", "expect": [],  # the level opened through a code label
+                  "steps": [{"action": "tap_label", "arg": "Level 1"}, {"action": "tap_label", "arg": "Start Level"},
+                            {"action": "wait", "arg": 3}, {"action": "tap_label", "arg": "Sfx"}]})
+    kept, errors = check_cases(cases, summary, ["Level 1", "Start Level"])
     steps = {c["id"]: [s.get("arg") for s in c["steps"]] for c in kept}
     # the code label becomes the object, and an in-level button gets the level opened first
-    assert steps["sfx"] == ["Level 1", "Play", 3, "SFX Setting/Button"]
+    assert steps["sfx"] == ["Level 1", "Play Button/Button", 3, "SFX Setting/Button"]
+    assert steps["opened"] == ["Level 1", "Play Button/Button", 3, "SFX Setting/Button"]  # no second level path
     assert steps["start"] == ["Play Button/Button"]  # on the main menu: no level path
     assert "text" not in steps and any("not a text the player reads" in e for e in errors)
