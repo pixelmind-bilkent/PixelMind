@@ -752,7 +752,7 @@ namespace PixelMind.Bridge
             try
             {
                 tex = ScreenCapture.CaptureScreenshotAsTexture();
-                var jpg = tex.EncodeToJPG(75);
+                var jpg = tex.EncodeToJPG(90); // 75 left blocks around small text, and the console shows this picture enlarged
                 job.Finish("{\"ok\":true,\"width\":" + tex.width + ",\"height\":" + tex.height + ",\"jpg\":\"" + Convert.ToBase64String(jpg) + "\"}");
             }
             catch (Exception e)
