@@ -23,7 +23,6 @@ _REF = re.compile(r"\{fileID: (-?\d+)(?:, guid: (\w+))?")
 _FIELD = re.compile(r"^  (\w+): (.*)$", re.MULTILINE)
 _MOD = re.compile(r"- target: \{fileID: (-?\d+), guid: (\w+), type: \d+\}\s*\n\s*propertyPath: (.+?)\s*\n"
                   r"\s*value: ?(.*?)\s*\n\s*objectReference: \{fileID: (-?\d+)(?:, guid: (\w+))?")
-
 _SOURCE = re.compile(r"m_SourcePrefab: \{fileID: -?\d+, guid: (\w+)")
 _TPARENT = re.compile(r"m_TransformParent: \{fileID: -?\d+")
 GAME_OBJECT, TRANSFORM, MONO, RECT, PREFAB_INSTANCE = 1, 4, 114, 224, 1001
@@ -66,7 +65,7 @@ class Project:
     """All scenes and prefabs of a Unity project, and the script and prefab GUIDs that link them."""
 
     def __init__(self, files: dict[str, _File], scripts: dict[str, str]):
-        self.files = files  # guid (or path for scenes) -> parsed file
+        self.files = files  # asset guid (scenes and prefabs) -> parsed file
         self.scripts = scripts  # script guid -> class name (Unity: the file is named after the class)
 
     @classmethod
