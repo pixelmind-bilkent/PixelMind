@@ -104,14 +104,14 @@ button, select { font: inherit; color: inherit; }
   color: var(--faint); }
 
 /* ---- test bench ------------------------------------------------------------------------------ */
+/* Two zones: the phone, and one column that reads top to bottom (what happens now, the numbers, then the
+   details in tabs) instead of four columns side by side. */
 .bench {
-  display: grid; grid-template-columns: auto minmax(320px, 1fr) minmax(290px, 380px);
-  gap: 22px; padding: 24px 28px 40px; align-items: start; max-width: 1800px; margin: 0 auto;
+  display: grid; grid-template-columns: auto minmax(0, 1fr);
+  gap: 28px; padding: 26px 32px 44px; align-items: start; max-width: 1360px; margin: 0 auto;
 }
-.device { display: flex; flex-direction: column; align-items: center; gap: 14px; }
-/* The phone stays in view while the log scrolls, but only where the bug list has its own column: on narrower
-   screens the bugs run full width under the phone, and a sticky phone would cover them. */
-@media (min-width: 1401px) { .device { position: sticky; top: 84px; } }
+.stage { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.device { display: flex; flex-direction: column; align-items: center; gap: 14px; position: sticky; top: 84px; }
 .phone {
   position: relative; background: var(--body); padding: 12px 10px 18px; border-radius: 38px;
   border: 1px solid rgba(255, 255, 255, .1);
@@ -156,10 +156,11 @@ button, select { font: inherit; color: inherit; }
 @media (prefers-reduced-motion: reduce) { #overlay circle.tap, .idle::before, .now.running::after { animation: none; } }
 
 /* ---- inside the game: what the PixelMind Bridge reports ---------------------------------------- */
-.bench.with-bridge { grid-template-columns: auto minmax(240px, 290px) minmax(320px, 1fr) minmax(250px, 320px); }
-.bench.with-bridge .numbers { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.inside { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
-.inside .card-title { margin-bottom: 4px; }
+.inside { display: grid; grid-template-columns: minmax(240px, 340px) minmax(0, 1fr); gap: 24px; }
+.inside:not([hidden]) { display: grid; }
+.inside-board, .inside-lists { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.inside-lists .sub:first-child { margin-top: 0; }
+.inside .counters { grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); }
 .where, .board-note, .more { margin: 0; font-size: .8rem; color: var(--muted); overflow-wrap: anywhere; }
 .where { font-family: var(--mono); font-size: .74rem; color: var(--faint); }
 .board { display: grid; gap: 3px; padding: 7px; border-radius: 10px; background: var(--body);
@@ -180,7 +181,7 @@ button, select { font: inherit; color: inherit; }
 .counters dd { margin: 0; font-weight: 700; font-size: 1.02rem; }
 .counters .moved { border-color: rgba(79, 140, 255, .55); background: rgba(79, 140, 255, .1); }
 .counters .moved dd { color: #8fb4ff; }
-.elements { list-style: none; margin: 0; padding: 0; font-size: .84rem; max-height: 30vh; overflow-y: auto; }
+.elements { list-style: none; margin: 0; padding: 0; font-size: .84rem; max-height: 260px; overflow-y: auto; }
 .elements li { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 6px 0;
   border-bottom: 1px solid var(--line); }
 .elements li:last-child { border-bottom: 0; }
@@ -213,7 +214,7 @@ button, select { font: inherit; color: inherit; }
 .threshold { position: absolute; top: -4px; bottom: -4px; width: 2px; background: #fff; border-radius: 2px; }
 .confidence p { margin: 8px 0 0; font-size: .82rem; color: var(--muted); }
 
-.numbers { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin: 0; }
+.numbers { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin: 0; }
 .numbers div { padding: 12px 14px; border-radius: 12px; background: linear-gradient(180deg, var(--card-2), var(--card));
   border: 1px solid var(--line); min-width: 0; }
 .numbers dt { color: var(--faint); font-size: .7rem; font-weight: 600; letter-spacing: .07em; text-transform: uppercase;
@@ -226,9 +227,22 @@ button, select { font: inherit; color: inherit; }
 .layers { font-family: var(--mono); font-size: .72rem; color: var(--faint); text-transform: none; letter-spacing: 0;
   font-weight: 400; margin-left: auto; }
 
-.log-card { padding: 14px 6px 6px 18px; }
-.log-card .card-title { padding-right: 12px; }
-.log { list-style: none; margin: 0; padding: 0 10px 0 0; max-height: 48vh; overflow-y: auto; font-size: .85rem;
+.panel { padding: 0; overflow: hidden; }
+.tabs { display: flex; align-items: center; gap: 4px; padding: 8px 10px 0; border-bottom: 1px solid var(--line);
+  background: rgba(255, 255, 255, .02); }
+.tab { position: relative; display: inline-flex; align-items: center; gap: 8px; border: 0; background: none;
+  padding: 10px 14px 12px; color: var(--muted); font-size: .9rem; font-weight: 600; cursor: pointer;
+  border-radius: 8px 8px 0 0; transition: color .15s; }
+.tab:hover { color: var(--ink); }
+.tab.on { color: var(--ink); }
+.tab.on::after { content: ""; position: absolute; left: 12px; right: 12px; bottom: -1px; height: 2px;
+  border-radius: 2px; background: linear-gradient(90deg, var(--violet), var(--cyan)); }
+.tab.ping .count { animation: ping 1.2s ease-out 3; }
+@keyframes ping { 0% { box-shadow: 0 0 0 0 rgba(255, 92, 122, .7); } 100% { box-shadow: 0 0 0 10px rgba(255, 92, 122, 0); } }
+.tabs .layers { margin-left: auto; padding: 0 8px 4px; }
+.pane { padding: 16px 18px 18px; }
+#pane-log { padding: 6px 8px 8px 18px; }
+.log { list-style: none; margin: 0; padding: 0 10px 0 0; max-height: 56vh; overflow-y: auto; font-size: .85rem;
   font-variant-numeric: tabular-nums; }
 .log li { display: grid; grid-template-columns: 3em 7.2em 1fr; gap: 10px; align-items: baseline; padding: 6px 0;
   border-bottom: 1px solid var(--line); }
@@ -246,7 +260,8 @@ button, select { font: inherit; color: inherit; }
   border-radius: 99px; border: 1px solid rgba(52, 211, 153, .35); }
 
 /* ---- bugs ------------------------------------------------------------------------------------ */
-.bugs .card-title, .run-detail .card-title { margin-bottom: 14px; }
+.run-detail .card-title { margin-bottom: 14px; }
+#bug-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); }
 .count { display: inline-grid; place-content: center; min-width: 24px; height: 22px; padding: 0 7px;
   border-radius: 99px; background: rgba(255, 92, 122, .16); color: var(--bug); font: 700 .8rem var(--mono);
   letter-spacing: 0; }
@@ -296,26 +311,22 @@ button, select { font: inherit; color: inherit; }
 .history tbody tr:hover { background: rgba(255, 255, 255, .04); }
 .history tbody tr.on { background: rgba(124, 92, 255, .14); }
 
-@media (max-width: 1400px) {
-  .bench.with-bridge { grid-template-columns: auto minmax(230px, 270px) minmax(300px, 1fr); }
-  .bench.with-bridge .bugs { grid-column: 1 / -1; }
-  .bench.with-bridge .bugs .bug-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); }
-}
-@media (max-width: 1100px) {
-  .bench { grid-template-columns: auto 1fr; }
-  .bugs { grid-column: 1 / -1; }
-}
 @media (max-width: 980px) {
-  .bench.with-bridge { grid-template-columns: auto 1fr; }
-  .bench.with-bridge .mind { grid-column: 1 / -1; }
+  .inside { grid-template-columns: minmax(0, 1fr); }
+  .numbers { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 860px) {
+  .bench { grid-template-columns: minmax(0, 1fr); }
+  .device { position: static; }
 }
 @media (max-width: 720px) {
   .bar { position: static; padding: 12px 16px; gap: 12px; }
   .controls { margin-left: 0; width: 100%; min-width: 0; }
   .controls label { flex: 1 1 100%; min-width: 0; }
   .controls select { flex: 1; min-width: 0; width: 100%; max-width: none; }
+  .bench { padding: 16px; }
+  .tabs .layers { display: none; }
+  #bug-list { grid-template-columns: minmax(0, 1fr); }
   .bug { grid-template-columns: 64px minmax(0, 1fr); } .bug .clip { width: 64px; }
-  .bench, .bench.with-bridge { grid-template-columns: minmax(0, 1fr); padding: 16px; }
-  .numbers { grid-template-columns: repeat(2, 1fr); }
   .history { padding: 16px; }
 }

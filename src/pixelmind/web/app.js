@@ -70,7 +70,24 @@ document.querySelectorAll(".view").forEach((b) => b.addEventListener("click", ()
   if (b.dataset.view === "history") loadRuns();
 }));
 
+// ---- tabs: decisions, bugs, inside the game ------------------------------------------------------
+let tabChosen = false;  // once the user picks a tab, the console stops switching for them
+function showPane(id, byUser = false) {
+  if (byUser) tabChosen = true;
+  document.querySelectorAll(".tab").forEach((t) => {
+    const on = t.dataset.pane === id;
+    t.classList.toggle("on", on);
+    t.setAttribute("aria-selected", on);
+  });
+  document.querySelectorAll(".pane").forEach((p) => { p.hidden = p.id !== id; });
+  if (id === "pane-bugs") $("tab-bugs").classList.remove("ping");
+}
+document.querySelectorAll(".tab").forEach((t) => t.addEventListener("click", () => showPane(t.dataset.pane, true)));
+const activePane = () => document.querySelector(".tab.on").dataset.pane;
+
 function resetLive() {
+  tabChosen = false;
+  showPane("pane-log");
   lastFrame = -1; lastLog = -1; shownBugs = 0;
   $("bug-list").innerHTML = ""; $("log").innerHTML = ""; $("bug-count").textContent = "0";
   $("bug-empty").hidden = false;
@@ -96,7 +113,13 @@ async function tick() {
     drawInside(s.event);
   }
   drawLog(s.log);
-  drawBugs($("bug-list"), s.findings.slice(shownBugs), s.run, lastFrame !== -1 && shownBugs > 0 || wasRunning);
+  const fresh = lastFrame !== -1 && shownBugs > 0 || wasRunning;
+  if (fresh && s.findings.length > shownBugs && activePane() !== "pane-bugs") {
+    $("tab-bugs").classList.remove("ping");
+    void $("tab-bugs").offsetWidth;  // restart the animation for each new bug
+    $("tab-bugs").classList.add("ping");
+  }
+  drawBugs($("bug-list"), s.findings.slice(shownBugs), s.run, fresh);
   shownBugs = s.findings.length;
   $("bug-count").textContent = s.findings.length;
   $("bug-empty").hidden = s.findings.length > 0;
@@ -165,9 +188,11 @@ function tileColor(kind) {
 
 function drawInside(ev) {
   const b = ev.bridge;
-  $("inside").hidden = !b;
-  document.querySelector(".bench").classList.toggle("with-bridge", !!b);
-  if (!b) return;
+  $("tab-inside").hidden = !b;
+  if (!b) {
+    if (activePane() === "pane-inside") showPane("pane-log");
+    return;
+  }
   const screens = b.screens.slice(0, 4).join(", ");
   $("in-where").textContent = [b.scene ? `Scene ${b.scene}` : "", screens ? `open now: ${screens}` : ""]
     .filter(Boolean).join(", ");
@@ -260,6 +285,7 @@ function finished(s) {
     document.querySelector(".now").className = "now system";
     return;
   }
+  if (!tabChosen && s.findings.length) showPane("pane-bugs");  // the result of a finished test is its bugs
   $("now-label").textContent = "Test finished";
   $("now-action").textContent = `${s.findings.length} bugs found`;
   $("now-why").textContent = "The full record is under Past tests.";
