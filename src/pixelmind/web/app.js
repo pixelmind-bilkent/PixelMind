@@ -70,7 +70,24 @@ document.querySelectorAll(".view").forEach((b) => b.addEventListener("click", ()
   if (b.dataset.view === "history") loadRuns();
 }));
 
+// ---- tabs: decisions, bugs, inside the game ------------------------------------------------------
+let tabChosen = false;  // once the user picks a tab, the console stops switching for them
+function showPane(id, byUser = false) {
+  if (byUser) tabChosen = true;
+  document.querySelectorAll(".tab").forEach((t) => {
+    const on = t.dataset.pane === id;
+    t.classList.toggle("on", on);
+    t.setAttribute("aria-selected", on);
+  });
+  document.querySelectorAll(".pane").forEach((p) => { p.hidden = p.id !== id; });
+  if (id === "pane-bugs") $("tab-bugs").classList.remove("ping");
+}
+document.querySelectorAll(".tab").forEach((t) => t.addEventListener("click", () => showPane(t.dataset.pane, true)));
+const activePane = () => document.querySelector(".tab.on").dataset.pane;
+
 function resetLive() {
+  tabChosen = false;
+  showPane("pane-log");
   lastFrame = -1; lastLog = -1; shownBugs = 0;
   $("bug-list").innerHTML = ""; $("log").innerHTML = ""; $("bug-count").textContent = "0";
   $("bug-empty").hidden = false;
@@ -96,7 +113,13 @@ async function tick() {
     drawInside(s.event);
   }
   drawLog(s.log);
-  drawBugs($("bug-list"), s.findings.slice(shownBugs), s.run, lastFrame !== -1 && shownBugs > 0 || wasRunning);
+  const fresh = lastFrame !== -1 && shownBugs > 0 || wasRunning;
+  if (fresh && s.findings.length > shownBugs && activePane() !== "pane-bugs") {
+    $("tab-bugs").classList.remove("ping");
+    void $("tab-bugs").offsetWidth;  // restart the animation for each new bug
+    $("tab-bugs").classList.add("ping");
+  }
+  drawBugs($("bug-list"), s.findings.slice(shownBugs), s.run, fresh);
   shownBugs = s.findings.length;
   $("bug-count").textContent = s.findings.length;
   $("bug-empty").hidden = s.findings.length > 0;
@@ -131,7 +154,7 @@ function drawNow(ev) {
   $("n-cost").textContent = `$${ev.cost.toFixed(4)}`;
   $("progress-fill").style.width = `${Math.min(100, (100 * ev.step) / ev.max_steps)}%`;
   const tally = Object.entries(ev.layers || {}).map(([k, n]) => `${LAYER[k] || k} ${n}`).join(", ");
-  $("layers").textContent = tally ? `Decisions so far by layer: ${tally}` : "";
+  $("layers").textContent = tally;  // under the "Decisions" title: "Jev 41, Qwen-VL 3"
   if (!a) {
     $("now-label").textContent = `Step ${ev.step}`;
     $("now-action").textContent = ev.note || "Looking at the screen";
@@ -165,9 +188,11 @@ function tileColor(kind) {
 
 function drawInside(ev) {
   const b = ev.bridge;
-  $("inside").hidden = !b;
-  document.querySelector(".bench").classList.toggle("with-bridge", !!b);
-  if (!b) return;
+  $("tab-inside").hidden = !b;
+  if (!b) {
+    if (activePane() === "pane-inside") showPane("pane-log");
+    return;
+  }
   const screens = b.screens.slice(0, 4).join(", ");
   $("in-where").textContent = [b.scene ? `Scene ${b.scene}` : "", screens ? `open now: ${screens}` : ""]
     .filter(Boolean).join(", ");
@@ -179,8 +204,10 @@ function drawInside(ev) {
   const rest = counters.length - MAX_COUNTERS_SHOWN;
   $("counters-more").textContent = rest > 0 ? `${rest} more that changed less recently are not shown.` : "";
   $("elements").innerHTML = b.elements.map((e) => {
-    const state = e.covered_by ? "covered" : e.interactable ? "ready" : "off";
-    const says = e.covered_by ? `covered by ${e.covered_by}` : e.interactable ? "ready" : "disabled";
+    // The Bridge says "nothing (not raycastable)" when no part of the button takes a tap: not covered, just dead.
+    const dead = e.covered_by && /^nothing\b/.test(e.covered_by);
+    const state = dead ? "off" : e.covered_by ? "covered" : e.interactable ? "ready" : "off";
+    const says = dead ? "takes no taps" : e.covered_by ? `covered by ${e.covered_by}` : e.interactable ? "ready" : "disabled";
     return `<li class="${state}"><span title="${escapeHtml(e.path)}">${escapeHtml(e.label || e.path)}</span>
       <span class="el-state">${escapeHtml(says)}</span></li>`;
   }).join("") || "<li><span>No buttons on this screen</span></li>";
@@ -242,7 +269,9 @@ function drawBugs(list, bugs, runId, fresh) {
     if (fresh) node.classList.add("fresh");
     if (b.clip && runId) node.querySelector(".clip").src = `/runs/${runId}/${b.clip}`;
     else node.querySelector(".clip").remove();
-    node.querySelector(".bug-title").textContent = b.title + (b.needs_review ? " (needs review)" : "");
+    node.querySelector(".bug-sev").textContent = [b.severity, b.needs_review ? "needs review" : ""]
+      .filter(Boolean).join(" \u00b7 ");
+    node.querySelector(".bug-title").textContent = b.title;
     node.querySelector(".bug-detail").textContent = `Step ${b.step}. ${b.detail}`;
     node.querySelector(".repro").innerHTML = b.repro.map((r) => `<li>${escapeHtml(r)}</li>`).join("");
     list.prepend(node);
@@ -256,6 +285,7 @@ function finished(s) {
     document.querySelector(".now").className = "now system";
     return;
   }
+  if (!tabChosen && s.findings.length) showPane("pane-bugs");  // the result of a finished test is its bugs
   $("now-label").textContent = "Test finished";
   $("now-action").textContent = `${s.findings.length} bugs found`;
   $("now-why").textContent = "The full record is under Past tests.";
