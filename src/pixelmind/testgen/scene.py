@@ -160,6 +160,71 @@ class Project:
 
     # ---- the answer ---------------------------------------------------------------------------------------
 
+    def _references(self):
+        """(Class.field, file, object id) for every serialized reference to a single object, prefab instance
+        overrides included."""
+        for f in self.files.values():
+            for ident, doc in f.docs.items():
+                if doc.cls == MONO and not doc.stripped and (cls := self._class_of(f, ident)):
+                    for name, value in doc.fields.items():
+                        r = _ref(value)
+                        if r and not r[1] and not name.startswith("m_"):  # a guid points at an asset, not an object
+                            yield f"{cls}.{name}", f, r[0]
+                elif doc.cls == PREFAB_INSTANCE:
+                    for target, guid, prop, _value, obj, obj_guid in _MOD.findall(doc.body):
+                        src = self.files.get(guid)
+                        if obj == "0" or obj_guid or src is None or "." in prop:
+                            continue
+                        if cls := self._class_of(src, target):
+                            yield f"{cls}.{prop}", f, obj
+
+    def _chain(self, hit) -> list[tuple[str, str]]:
+        """The object and its parents, as (file, GameObject id), up through prefab instances."""
+        out, depth = [], 0
+        while hit and depth < 40:
+            f, go, via = hit
+            out.append((str(f.path), go))
+            t = f.docs.get(f.transform_of.get(go, ""))
+            father = _ref(t.fields.get("m_Father")) if t else None
+            if father:
+                hit = self._game_object(f, father[0], via=via)
+            elif via and (inst := via[0].docs.get(via[1])) and (m := _TPARENT.search(inst.body)) and (up := _ref(m[0])):
+                hit = self._game_object(via[0], up[0])
+            else:
+                hit = None
+            depth += 1
+        return out
+
+    def routes(self, opens: dict[str, list[str]], buttons: set[str], depth: int = 4) -> dict[str, list[str]]:
+        """Which buttons must be pressed first so that a button is on screen.
+
+        `opens`: button 'Class.field' -> fields of the same class that its click shows (`x.SetActive(true)`).
+        A button lies inside an object that another button shows (QuitLevelPanel._quitButton is inside the
+        object that InGameSettingsButton._exitButton shows), so that button comes first, and so on up.
+        Returns button -> the buttons to press before it, in order."""
+        objects: dict[str, list[tuple[str, str]]] = {}
+        for key, f, ident in self._references():
+            if key not in objects and (hit := self._game_object(f, ident)):
+                objects[key] = self._chain(hit)
+        shows = {b: {objects[f"{b.split('.')[0]}.{x}"][0] for x in fields if f"{b.split('.')[0]}.{x}" in objects}
+                 for b, fields in opens.items()}
+        opener = {}
+        for b in buttons:
+            inside = set(objects.get(b, []))
+            for other, shown in shows.items():
+                if other != b and shown & inside:
+                    opener[b] = other
+                    break
+        out = {}
+        for b in buttons:
+            path, cur = [], b
+            while cur in opener and opener[cur] not in path and opener[cur] != b and len(path) < depth:
+                cur = opener[cur]
+                path.insert(0, cur)
+            if path:
+                out[b] = path
+        return out
+
     def bindings(self, fields: set[str] | None = None) -> dict[str, str]:
         """'Class.field' -> 'Parent/Name' for every serialized reference to a single object. With `fields`,
         only those keys."""
@@ -172,20 +237,8 @@ class Project:
             if where:
                 out[key] = where
 
-        for f in self.files.values():
-            for ident, doc in f.docs.items():
-                if doc.cls == MONO and not doc.stripped and (cls := self._class_of(f, ident)):
-                    for name, value in doc.fields.items():
-                        r = _ref(value)
-                        if r and not r[1] and not name.startswith("m_"):  # a guid points at an asset, not an object
-                            add(f"{cls}.{name}", f, r[0])
-                elif doc.cls == PREFAB_INSTANCE:
-                    for target, guid, prop, _value, obj, obj_guid in _MOD.findall(doc.body):
-                        src = self.files.get(guid)
-                        if obj == "0" or obj_guid or src is None or "." in prop:
-                            continue
-                        if cls := self._class_of(src, target):
-                            add(f"{cls}.{prop}", f, obj)
+        for key, f, ident in self._references():
+            add(key, f, ident)
         return out
 
     def scenes_of(self) -> dict[str, list[str]]:
