@@ -1,8 +1,8 @@
-# CLAUDE.md — PixelMind (Bilkent CS491/492, team T2622)
+# Contributing to PixelMind (Bilkent CS491/492, team T2622)
 
-You are working on PixelMind, an autonomous QA agent for 2D mobile games. Five students share this repo; each
-works with their own Claude. Read this file, then **[docs/roadmap.md](docs/roadmap.md)** (the plan, the decisions
-and your owner's tasks) before changing anything. Ask your human which work package (WP1–WP5) they own.
+PixelMind is an autonomous QA agent for 2D mobile games. Five students share this repo and each one owns a
+work package (WP1–WP5). Read this file, then **[docs/roadmap.md](docs/roadmap.md)** (the plan, the decisions
+and the tasks of each work package) before changing anything.
 
 ## Hard rules (non-negotiable)
 
@@ -104,4 +104,4 @@ The loop is `agent.py`. Everything else is a plugin chosen by the YAML profile (
 ## When you are unsure
 
 Prefer the smallest change that moves the demo forward. If a task needs a decision that changes scope (new
-game, new dependency, touching a contract, anything on a real phone), stop and ask your human.
+game, new dependency, touching a contract, anything on a real phone), stop and ask the team.
