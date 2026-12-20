@@ -309,7 +309,7 @@ namespace PixelMind.Bridge
             var inButton = new HashSet<Graphic>();
             foreach (var s in FindObjectsByType<Selectable>(FindObjectsInactive.Exclude, FindObjectsSortMode.None))
             {
-                if (!s.isActiveAndEnabled) continue;
+                if (!s.isActiveAndEnabled || !Drawn(s)) continue;
                 var rect = ScreenRect((RectTransform)s.transform);
                 if (rect.width < 2 || rect.height < 2 || !rect.Overlaps(screenRect)) continue;
                 var label = "";
@@ -318,7 +318,9 @@ namespace PixelMind.Bridge
                     var t = TextOf(g);
                     if (t == null) continue;
                     inButton.Add(g);
-                    if (label.Length == 0 && t.Trim().Length > 0) label = t.Trim();
+                    // The label is the first text the player can see. A text hidden behind an image (a toggle that
+                    // slides over "On" to show "Off") still counts: alpha cannot tell, the ui has no depth test.
+                    if (label.Length == 0 && t.Trim().Length > 0 && Shows(g)) label = t.Trim();
                 }
                 var path = PathOf(s.transform);
                 lastUi[path] = rect;
@@ -328,11 +330,12 @@ namespace PixelMind.Bridge
             foreach (var g in FindObjectsByType<Graphic>(FindObjectsInactive.Exclude, FindObjectsSortMode.None))
             {
                 var t = TextOf(g);
-                if (t == null || !g.isActiveAndEnabled || g.canvasRenderer.GetAlpha() * g.color.a < 0.05f) continue;
+                if (t == null || !g.isActiveAndEnabled || !Shows(g)) continue;
                 t = t.Trim();
                 if (t.Length == 0) continue;
                 var rect = ScreenRect(g.rectTransform);
-                if (!rect.Overlaps(screenRect)) continue;
+                // A closed panel scaled to zero has a box of no size, which Rect.Overlaps still lets through.
+                if (rect.width < 1 || rect.height < 1 || !rect.Overlaps(screenRect)) continue;
                 texts.Add(t);
                 if (inButton.Contains(g)) continue;
                 var path = PathOf(g.transform);
@@ -341,7 +344,7 @@ namespace PixelMind.Bridge
             }
             foreach (var c in FindObjectsByType<Canvas>(FindObjectsInactive.Exclude, FindObjectsSortMode.None))
             {
-                if (!c.isRootCanvas) continue;
+                if (!c.isRootCanvas || !c.enabled) continue;
                 foreach (Transform child in c.transform)
                     if (child.gameObject.activeInHierarchy) screens.Add(c.name + "/" + child.name);
             }
@@ -387,6 +390,24 @@ namespace PixelMind.Bridge
                    ",\"screens\":" + Json.Strs(screens) + ",\"texts\":" + Json.Strs(texts) +
                    ",\"elements\":[" + string.Join(",", items) + "]}";
         }
+
+#if PIXELMIND_UGUI
+        /// <summary>Visible to the player: its own alpha and the alpha it inherits from CanvasGroups above it
+        /// (a panel faded out with a CanvasGroup keeps its texts active and opaque on their own).</summary>
+        static bool Shows(Graphic g)
+        {
+            return Drawn(g) && g.canvasRenderer.GetInheritedAlpha() * g.color.a >= 0.05f;
+        }
+
+        /// <summary>Every Canvas above it is enabled. Games close a screen with Canvas.enabled = false
+        /// (Gem-Match3's CanvasChangerButton): its objects stay active, but nothing of it is drawn or tapped.</summary>
+        static bool Drawn(Component c)
+        {
+            foreach (var canvas in c.GetComponentsInParent<Canvas>())
+                if (!canvas.enabled) return false;
+            return true;
+        }
+#endif
 
         static string Element(string path, string kind, string label, Rect r, bool interactable, string coveredBy)
         {

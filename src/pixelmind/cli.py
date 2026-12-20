@@ -8,6 +8,7 @@
     pixelmind bench-unity profiles/gemmatch3-bugs.yaml   # recall and false alarms on the Unity test game
     pixelmind testgen generate ~/Developer/GemMatch3 --out testcases.json   # WP2: cases from the C# code
     pixelmind testgen run testcases.json --profile profiles/gemmatch3.yaml
+    pixelmind bench-perception profiles/gemmatch3.yaml   # OCR perception against the Bridge's ground truth
 """
 
 from __future__ import annotations
@@ -162,6 +163,34 @@ def cmd_bench_unity(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_bench_perception(args: argparse.Namespace) -> int:
+    """Frames of a Unity game scored twice: what OCR reads, against what the Bridge says is there."""
+    import time as _time
+
+    from .perception import compare
+
+    if args.frames:
+        folder = Path(args.frames).expanduser()
+    else:
+        profile = Profile.load(args.profile)
+        if profile.device.type != "unity" or not profile.device.app:
+            print("bench-perception needs a Unity profile with device.app (a desktop build), or --frames.")
+            return 2
+        from .device import make_device
+
+        folder = Path(args.out) / _time.strftime("perception-%Y%m%d-%H%M%S")
+        device = make_device(profile.device)
+        try:
+            saved = compare.collect(device, folder)
+        finally:
+            device.close()
+        print(f"{saved} frames -> {folder}")
+    _, rows = compare.measure(folder)
+    print(compare.table(rows))
+    print(f"\nScores per frame: {folder / 'scores.json'}")
+    return 0
+
+
 def cmd_testgen(args: argparse.Namespace) -> int:
     """WP2: test cases from the game's C# code, run through the PixelMind Bridge."""
     import json
@@ -261,6 +290,12 @@ def main(argv: list[str] | None = None) -> int:
                     choices=["hierarchical", "fast_only", "vlm_every_step", "heuristic", "random"])
     bu.add_argument("--out", default="runs/bench-unity")
     bu.set_defaults(func=cmd_bench_unity)
+
+    bp = sub.add_parser("bench-perception", help="OCR perception against the Bridge's ground truth")
+    bp.add_argument("profile", nargs="?", default="profiles/gemmatch3.yaml")
+    bp.add_argument("--frames", help="score saved frames again (a folder from an earlier run), no game needed")
+    bp.add_argument("--out", default="runs")
+    bp.set_defaults(func=cmd_bench_perception)
 
     tg = sub.add_parser("testgen", help="test cases from the game's C# code (WP2)")
     tgs = tg.add_subparsers(dest="tg", required=True)
