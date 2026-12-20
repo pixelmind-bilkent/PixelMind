@@ -50,6 +50,7 @@ class UnityBridgeDevice(Device):
         self.app = app
         self.bugs = bugs or []
         self.fresh_data = fresh_data or {}
+        self.restored = False  # the clean save goes in once per run, not at every restart
         self.proc: subprocess.Popen | None = None
         self.sock: socket.socket | None = None
         self.buf = b""
@@ -185,8 +186,11 @@ class UnityBridgeDevice(Device):
 
     def start_app(self) -> None:
         if self.app:
-            if self.proc is None:  # the first start of this run: same save as every other run
+            if not self.restored:  # the first start of this run: same save as every other run
                 restore_data(self.fresh_data)
+                self.restored = True
+            # Not at a restart: stop_app() clears self.proc, and restoring there threw away every level the agent
+            # had won (Gem-Match3 writes the level to its save as soon as it is won), so it never reached level 2.
             if self.proc is None or self.proc.poll() is not None:
                 env = dict(os.environ, PIXELMIND_BRIDGE_PORT=str(self.port), PIXELMIND_BUGS=",".join(self.bugs))
                 self.proc = subprocess.Popen(
