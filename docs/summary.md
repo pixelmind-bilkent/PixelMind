@@ -42,7 +42,7 @@ pinned down yet.
 ## Test cases from the game's code
 
 - `testgen` reads the C# code and the Unity scene files and writes test cases: tap this button, swap on the
-  board, check this counter. No model is needed (0.4 s), or a model writes them (about 1 to 2 US cents per
+  board, check this counter. No model is needed (0.4 s), or a model writes them (between 0.5 and 2 US cents per
   generation on 20 December).
 - Taps name the object on screen. Buttons that are hidden until another button is pressed get those taps first,
   read from the click handlers.
