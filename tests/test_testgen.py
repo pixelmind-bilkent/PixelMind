@@ -405,3 +405,11 @@ def test_checks_are_taken_from_the_clean_build(tmp_path):
     got = {r.id: r.status for r in results}
     assert got == {"buy": "fail", "swap": "pass"}
     assert "Wallet.m_Coins: expected decreases" in results[0].reason
+
+
+def test_a_reply_cut_off_by_the_token_limit_keeps_its_full_cases():
+    whole = '{"id": "a", "title": "t", "steps": [], "expect": []}'
+    cut = f'```json\n[{whole},\n {whole.replace(chr(34) + "a", chr(34) + "b")},\n {{"id": "c", "title": "t", "ste'
+    assert [c["id"] for c in gen.parse_reply(cut)] == ["a", "b"]
+    with pytest.raises(ValueError):
+        gen.parse_reply('[{"id": "c", "ti')  # nothing complete: still an error, so the model is asked again
