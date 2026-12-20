@@ -210,11 +210,12 @@ class Project:
                  for b, fields in opens.items()}
         opener = {}
         for b in buttons:
-            inside = set(objects.get(b, []))
-            for other, shown in shows.items():
-                if other != b and shown & inside:
-                    opener[b] = other
-                    break
+            chain = objects.get(b, [])
+            # nested panels: the button that shows the closest object around this one is pressed last
+            hits = [(min(chain.index(o) for o in shown & set(chain)), other)
+                    for other, shown in shows.items() if other != b and shown & set(chain)]
+            if hits:
+                opener[b] = min(hits)[1]
         out = {}
         for b in buttons:
             path, cur = [], b
