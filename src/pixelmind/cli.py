@@ -177,17 +177,18 @@ def cmd_testgen(args: argparse.Namespace) -> int:
     cases, errors = testgen.validate_cases(json.loads(Path(args.cases).read_text()))
     for err in errors:
         print(f"  skipped: {err}")
-    port, app, bugs, settle = 8790, None, [], 0.4
+    port, app, bugs, settle, fresh = 8790, None, [], 0.4, {}
     if args.profile:
         p = Profile.load(args.profile)
         port, app, bugs, settle = p.device.bridge_port, p.device.app, p.device.bugs, p.device.settle_seconds
+        fresh = p.device.fresh_data  # every case starts from this save
     if args.port:
         port = args.port
     if args.bugs is not None:
         bugs = [b for b in args.bugs.split(",") if b]
     if args.only:
         cases = [c for c in cases if c["id"] in args.only]
-    device = UnityBridgeDevice(port=port, app=app, bugs=bugs)
+    device = UnityBridgeDevice(port=port, app=app, bugs=bugs, fresh_data=fresh)
     logging.getLogger("pixelmind").setLevel(logging.INFO)
     try:
         device.start_app()

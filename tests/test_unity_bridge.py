@@ -265,3 +265,21 @@ def test_clean_save_goes_in_once_per_run_not_at_every_restart(monkeypatch, tmp_p
     dev.restart_app()
     dev.restart_app()
     assert len(restores) == 1 and len(launches) == 3
+
+
+def test_every_test_case_starts_from_the_clean_save(monkeypatch, tmp_path):
+    """An agent run now keeps the levels it won, so the save can be at level 3 when test cases run. Each case
+    must copy the clean save back, or 'tap Level 1' finds no such button."""
+    from pixelmind.device import unity
+    from pixelmind.testgen.execute import CaseRunner
+
+    restores = []
+    monkeypatch.setattr(unity, "restore_data", lambda folders: restores.append(dict(folders)))
+    dev = unity.UnityBridgeDevice(app=str(tmp_path / "Game.app"), fresh_data={"clean": "used"})
+    monkeypatch.setattr(dev, "stop_app", lambda: None)
+    monkeypatch.setattr(dev, "start_app", lambda: None)
+    monkeypatch.setattr(dev, "read_new_logs", list)
+    runner = CaseRunner(dev, settle_s=0)
+    runner._reset()
+    runner._reset()
+    assert restores == [{"clean": "used"}, {"clean": "used"}]

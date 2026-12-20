@@ -232,6 +232,16 @@ class UnityBridgeDevice(Device):
             self._input("restart")
             self._wait_ready(20)
 
+    def clean_restart(self) -> None:
+        """Restart from the clean save (device.fresh_data). For test cases: each one must start from the same
+        state, not from the levels an earlier case or agent run won."""
+        if self.app:
+            self.stop_app()
+            restore_data(self.fresh_data)
+            self.start_app()
+        else:
+            self.restart_app()  # the editor keeps its save in memory; nothing to copy while it runs
+
     def is_app_running(self) -> bool:
         if self.proc is not None and self.proc.poll() is not None:
             return False
