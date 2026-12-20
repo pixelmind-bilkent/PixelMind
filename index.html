@@ -4,77 +4,588 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>PixelMind – CS491/492 Senior Design Project</title>
+<meta name="description" content="PixelMind: low-cost autonomous game testing with hierarchical AI agents. Bilkent University CS491/492 Senior Design Project, team T2622.">
+<meta name="theme-color" content="#0a0d18">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%230a0d18'/%3E%3Crect x='3' y='3' width='4' height='4' rx='1' fill='%237c5cff'/%3E%3Crect x='9' y='3' width='4' height='4' rx='1' fill='%2322d3ee'/%3E%3Crect x='3' y='9' width='4' height='4' rx='1' fill='%2322d3ee'/%3E%3Crect x='9' y='9' width='4' height='4' rx='1' fill='%23ff5c8a'/%3E%3C/svg%3E">
 <style>
-  :root { --fg:#1f2328; --muted:#59636e; --accent:#3b6fd8; --bg:#ffffff; --card:#f6f8fa; --line:#d0d7de; }
+  :root {
+    --bg: #f7f8fc; --fg: #141826; --muted: #5d6478; --line: #e2e5ef; --card: #ffffff;
+    --violet: #7c5cff; --cyan: #22d3ee; --pink: #ff5c8a; --amber: #ffb547; --green: #34d399;
+    --ink: #0a0d18; --ink-2: #121731; --ink-line: rgba(255,255,255,.09);
+    --shadow: 0 1px 2px rgba(20,24,38,.04), 0 8px 28px rgba(20,24,38,.07);
+    --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+  }
   @media (prefers-color-scheme: dark) {
-    :root { --fg:#e6edf3; --muted:#9198a1; --accent:#6ea0ff; --bg:#0d1117; --card:#161b22; --line:#30363d; }
+    :root { --bg: #0a0d18; --fg: #e9ecf6; --muted: #9aa2b8; --line: #20263d; --card: #10142a;
+            --shadow: 0 1px 2px rgba(0,0,0,.3), 0 10px 30px rgba(0,0,0,.35); }
   }
   * { box-sizing: border-box; }
-  body { margin:0; background:var(--bg); color:var(--fg); font:16px/1.6 -apple-system, "Segoe UI", Roboto, Arial, sans-serif; }
-  main { max-width: 820px; margin: 0 auto; padding: 48px 20px 64px; }
-  h1 { font-size: 2.4rem; margin: 0; letter-spacing: -0.02em; }
-  .pron { color: var(--muted); margin: 4px 0 20px; }
-  .tag { color: var(--muted); font-size: 0.95rem; }
-  h2 { font-size: 1.25rem; margin: 40px 0 12px; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
-  table { width: 100%; border-collapse: collapse; }
-  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); }
-  th { color: var(--muted); font-weight: 600; font-size: 0.9rem; }
-  .card { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; }
-  a { color: var(--accent); }
-  ul { padding-left: 20px; }
-  footer { margin-top: 56px; color: var(--muted); font-size: 0.85rem; }
+  html { scroll-behavior: smooth; }
+  body { margin: 0; background: var(--bg); color: var(--fg);
+         font: 16px/1.65 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+         -webkit-font-smoothing: antialiased; }
+  a { color: inherit; }
+  .wrap { max-width: 1120px; margin: 0 auto; padding: 0 24px; }
+
+  /* ---- top bar ---- */
+  .nav { position: sticky; top: 0; z-index: 20; backdrop-filter: saturate(160%) blur(14px);
+         -webkit-backdrop-filter: saturate(160%) blur(14px);
+         background: rgba(10,13,24,.82);  /* browsers without color-mix keep this */
+         background: color-mix(in srgb, var(--ink) 78%, transparent); border-bottom: 1px solid var(--ink-line); }
+  .nav .wrap { display: flex; align-items: center; gap: 28px; height: 60px; }
+  .brand { display: flex; align-items: center; gap: 10px; color: #fff; text-decoration: none; font-weight: 700;
+           letter-spacing: -.01em; }
+  .logo { width: 22px; height: 22px; display: grid; grid-template-columns: 1fr 1fr; gap: 3px; }
+  .logo i { border-radius: 3px; }
+  .logo i:nth-child(1) { background: var(--violet); } .logo i:nth-child(2) { background: var(--cyan); }
+  .logo i:nth-child(3) { background: var(--cyan); }   .logo i:nth-child(4) { background: var(--pink); }
+  .nav-links { display: flex; gap: 22px; margin-left: auto; }
+  .nav-links a { color: #b9c0d6; text-decoration: none; font-size: .92rem; transition: color .15s; }
+  .nav-links a:hover { color: #fff; }
+  @media (max-width: 760px) { .nav-links { display: none; } }
+
+  /* ---- hero ---- */
+  .hero { position: relative; overflow: hidden; background: var(--ink); color: #eef1fb; isolation: isolate; }
+  .hero::before { content: ""; position: absolute; inset: 0; z-index: -2;
+    background:
+      radial-gradient(900px 500px at 12% -10%, rgba(124,92,255,.35), transparent 60%),
+      radial-gradient(700px 500px at 100% 20%, rgba(34,211,238,.20), transparent 60%),
+      radial-gradient(600px 400px at 60% 120%, rgba(255,92,138,.18), transparent 60%); }
+  .hero::after { content: ""; position: absolute; inset: 0; z-index: -1; opacity: .5;
+    background-image: linear-gradient(rgba(255,255,255,.045) 1px, transparent 1px),
+                      linear-gradient(90deg, rgba(255,255,255,.045) 1px, transparent 1px);
+    background-size: 32px 32px;
+    mask-image: radial-gradient(ellipse at 50% 30%, #000 30%, transparent 75%);
+    -webkit-mask-image: radial-gradient(ellipse at 50% 30%, #000 30%, transparent 75%); }
+  .hero .wrap { display: grid; grid-template-columns: 1.1fr .9fr; gap: 56px; align-items: center;
+                padding-top: 88px; padding-bottom: 96px; }
+  .hero .wrap > * { min-width: 0; }  /* the log's long lines must not widen the column */
+  @media (max-width: 920px) { .hero .wrap { grid-template-columns: 1fr; padding-top: 56px; gap: 48px; }
+                              .console { width: 100%; max-width: 520px; justify-self: center; } }
+  .eyebrow { display: inline-flex; align-items: center; gap: 8px; font: 600 .78rem/1 var(--mono);
+             letter-spacing: .08em; text-transform: uppercase; color: #c9c1ff;
+             padding: 7px 12px; border: 1px solid rgba(124,92,255,.45); border-radius: 999px;
+             background: rgba(124,92,255,.12); }
+  .eyebrow .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--green);
+                  box-shadow: 0 0 0 0 rgba(52,211,153,.7); animation: ping 2s infinite; }
+  @keyframes ping { 0% { box-shadow: 0 0 0 0 rgba(52,211,153,.6); } 80%,100% { box-shadow: 0 0 0 9px rgba(52,211,153,0); } }
+  h1 { font-size: clamp(3rem, 7vw, 5.2rem); line-height: .98; letter-spacing: -.045em; margin: 22px 0 10px;
+       font-weight: 800; }
+  h1 .grad { background: linear-gradient(100deg, #fff 0%, #cdbfff 35%, var(--cyan) 70%, #9ff3ff 100%);
+             -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .pron { color: #8f97b3; font-size: .95rem; margin: 0 0 22px; }
+  .pron b { color: #d7dbea; font-weight: 600; }
+  .lede { font-size: clamp(1.15rem, 2vw, 1.35rem); line-height: 1.5; color: #cfd5ea; max-width: 34ch; margin: 0 0 30px; }
+  .lede strong { color: #fff; font-weight: 650; }
+  .cta { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 30px; }
+  .btn { display: inline-flex; align-items: center; gap: 9px; padding: 12px 18px; border-radius: 12px;
+         font-weight: 600; font-size: .95rem; text-decoration: none; transition: transform .15s, box-shadow .15s, background .15s; }
+  .btn:hover { transform: translateY(-1px); }
+  .btn-primary { background: linear-gradient(135deg, var(--violet), #5b7cff); color: #fff;
+                 box-shadow: 0 8px 24px rgba(124,92,255,.35), inset 0 1px 0 rgba(255,255,255,.2); }
+  .btn-primary:hover { box-shadow: 0 12px 30px rgba(124,92,255,.5), inset 0 1px 0 rgba(255,255,255,.2); }
+  .btn-ghost { color: #e6e9f5; border: 1px solid rgba(255,255,255,.16); background: rgba(255,255,255,.04); }
+  .btn-ghost:hover { background: rgba(255,255,255,.09); }
+  .btn svg { width: 17px; height: 17px; }
+  .meta { color: #8f97b3; font-size: .9rem; }
+  .meta span { white-space: nowrap; }
+
+  /* ---- live board illustration ---- */
+  .console { position: relative; border-radius: 20px; padding: 18px; background: linear-gradient(180deg, #151a38, #0e1228);
+             border: 1px solid rgba(255,255,255,.1);
+             box-shadow: 0 30px 80px rgba(0,0,0,.55), 0 0 0 1px rgba(124,92,255,.12), inset 0 1px 0 rgba(255,255,255,.06); }
+  .console-bar { display: flex; align-items: center; gap: 7px; margin-bottom: 14px; }
+  .console-bar i { width: 10px; height: 10px; border-radius: 50%; background: #2a3058; }
+  .console-bar i:nth-child(1) { background: #ff5f57; } .console-bar i:nth-child(2) { background: #febc2e; }
+  .console-bar i:nth-child(3) { background: #28c840; }
+  .console-bar .title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; margin-left: 8px; font: 500 .78rem var(--mono); color: #8d95b5; }
+  .console-bar .live { margin-left: auto; font: 600 .7rem var(--mono); color: var(--green); letter-spacing: .08em;
+                       display: flex; align-items: center; gap: 6px; }
+  .console-bar .live::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--green);
+                               animation: blink 1.2s infinite; }
+  @keyframes blink { 50% { opacity: .2; } }
+  .board-wrap { position: relative; }
+  .board { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; padding: 10px; border-radius: 14px;
+           background: rgba(0,0,0,.28); border: 1px solid rgba(255,255,255,.05); }
+  .gem { aspect-ratio: 1; border-radius: 9px; position: relative;
+         transition: transform .28s cubic-bezier(.3,1.4,.5,1), opacity .25s, filter .25s; }
+  .gem::after { content: ""; position: absolute; inset: 14% 18% 52% 18%; border-radius: 50%;
+                background: rgba(255,255,255,.35); filter: blur(1px); }
+  .gem.c0 { background: linear-gradient(145deg, #a48bff, #6a46f5); box-shadow: inset 0 -3px 0 rgba(0,0,0,.25); }
+  .gem.c1 { background: linear-gradient(145deg, #6ff0ff, #12a9c9); box-shadow: inset 0 -3px 0 rgba(0,0,0,.25); }
+  .gem.c2 { background: linear-gradient(145deg, #ff8fb0, #e83a6c); box-shadow: inset 0 -3px 0 rgba(0,0,0,.25); }
+  .gem.c3 { background: linear-gradient(145deg, #ffd17f, #f39a1f); box-shadow: inset 0 -3px 0 rgba(0,0,0,.25); }
+  .gem.c4 { background: linear-gradient(145deg, #7ff0c0, #19b67c); box-shadow: inset 0 -3px 0 rgba(0,0,0,.25); }
+  .gem.pop { transform: scale(.15) rotate(25deg); opacity: 0; }
+  .gem.drop { animation: drop .35s cubic-bezier(.3,1.3,.5,1); }
+  @keyframes drop { from { transform: translateY(-60%) scale(.7); opacity: 0; } }
+  .gem.focus { filter: brightness(1.25); transform: scale(1.08); }
+  .cursor { position: absolute; width: 26px; height: 26px; pointer-events: none; left: 0; top: 0;
+            transition: transform .55s cubic-bezier(.5,0,.2,1); filter: drop-shadow(0 4px 10px rgba(0,0,0,.5)); }
+  .cursor::before, .cursor::after { content: ""; position: absolute; inset: 0; border-radius: 50%; }
+  .cursor::before { border: 2px solid #fff; background: rgba(255,255,255,.12); }
+  .cursor::after { inset: 9px; background: #fff; }
+  .cursor.tap::before { animation: tap .4s ease-out; }
+  @keyframes tap { from { transform: scale(.6); } to { transform: scale(1.6); opacity: 0; } }
+  .log { margin-top: 14px; height: 118px; overflow: hidden; font: .78rem/1.65 var(--mono); color: #aeb6d3;
+         mask-image: linear-gradient(transparent, #000 35%); -webkit-mask-image: linear-gradient(transparent, #000 35%);
+         display: flex; flex-direction: column; justify-content: flex-end; }
+  .log div { flex: none; line-height: 1.7; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; animation: in .35s ease-out; }
+  @keyframes in { from { opacity: 0; transform: translateY(6px); } }
+  .log .s { color: #6f789c; } .log .ok { color: var(--green); } .log .err { color: #ff8fab; font-weight: 600; }
+  .log .tag { display: inline-block; padding: 0 6px; border-radius: 5px; font-size: .7rem; margin-right: 6px;
+              background: rgba(255,92,138,.16); color: #ff9db6; }
+  .caption { margin-top: 10px; font-size: .74rem; color: #6f789c; text-align: right; }
+
+  /* ---- sections ---- */
+  section { padding: 96px 0; }
+  .kicker { font: 600 .78rem var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--violet); margin: 0 0 12px; }
+  h2 { font-size: clamp(1.9rem, 3.6vw, 2.6rem); line-height: 1.12; letter-spacing: -.03em; margin: 0 0 18px; font-weight: 750; }
+  .sub { color: var(--muted); font-size: 1.1rem; max-width: 62ch; margin: 0 0 44px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 18px; box-shadow: var(--shadow); }
+
+  /* stats */
+  .stats { margin-top: -54px; position: relative; z-index: 2; }
+  .stats .grid { display: grid; grid-template-columns: repeat(4, 1fr); overflow: hidden; }
+  @media (max-width: 860px) { .stats .grid { grid-template-columns: 1fr 1fr; } }
+  .stat { padding: 26px 24px; border-right: 1px solid var(--line); }
+  .stat:last-child { border-right: 0; }
+  @media (max-width: 860px) { .stat:nth-child(2) { border-right: 0; } .stat:nth-child(-n+2) { border-bottom: 1px solid var(--line); } }
+  .stat b { display: block; font-size: 2.2rem; letter-spacing: -.04em; line-height: 1.1; font-weight: 800;
+            background: linear-gradient(120deg, var(--violet), #3aa8ff); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .stat span { color: var(--muted); font-size: .92rem; line-height: 1.4; display: block; margin-top: 6px; }
+  .footnote { color: var(--muted); font-size: .82rem; margin: 14px 4px 0; }
+
+  /* about */
+  .about { display: grid; grid-template-columns: .9fr 1.1fr; gap: 56px; align-items: start; }
+  @media (max-width: 860px) { .about { grid-template-columns: 1fr; gap: 28px; } }
+  .about > div:first-child { position: sticky; top: 100px; }
+  @media (max-width: 860px) { .about > div:first-child { position: static; } }
+  .about p { margin: 0 0 18px; color: var(--muted); font-size: 1.06rem; }
+  .about p:first-child { color: var(--fg); font-size: 1.22rem; line-height: 1.55; }
+  .compare { display: grid; gap: 14px; }
+  .cmp { padding: 20px 22px; display: grid; grid-template-columns: 44px 1fr; gap: 16px; align-items: start; }
+  .cmp .ic { width: 44px; height: 44px; border-radius: 12px; display: grid; place-items: center; font-size: 1.3rem; }
+  .cmp h3 { margin: 0 0 4px; font-size: 1.02rem; letter-spacing: -.01em; }
+  .cmp p { margin: 0; color: var(--muted); font-size: .95rem; }
+  .cmp.bad .ic { background: color-mix(in srgb, var(--muted) 14%, transparent); }
+  .cmp.good { border-color: color-mix(in srgb, var(--violet) 45%, var(--line));
+              background: linear-gradient(135deg, color-mix(in srgb, var(--violet) 9%, var(--card)), var(--card)); }
+  .cmp.good .ic { background: linear-gradient(135deg, var(--violet), var(--cyan)); color: #fff; }
+
+  /* pipeline */
+  .alt { background: color-mix(in srgb, var(--violet) 4%, var(--bg)); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+  .pipe { display: grid; grid-template-columns: repeat(4, 1fr); gap: 18px; position: relative; }
+  @media (max-width: 920px) { .pipe { grid-template-columns: 1fr 1fr; } }
+  @media (max-width: 560px) { .pipe { grid-template-columns: 1fr; } }
+  .step { padding: 26px 24px 24px; position: relative; transition: transform .2s, box-shadow .2s; }
+  .step:hover { transform: translateY(-3px); }
+  .step .n { font: 700 .75rem var(--mono); color: var(--muted); letter-spacing: .1em; }
+  .step .glyph { width: 48px; height: 48px; border-radius: 14px; display: grid; place-items: center; margin: 14px 0 16px; color: #fff; }
+  .step .glyph svg { width: 24px; height: 24px; }
+  .step h3 { margin: 0 0 8px; font-size: 1.15rem; letter-spacing: -.015em; }
+  .step p { margin: 0; color: var(--muted); font-size: .94rem; }
+  .step code, .mono { font-family: var(--mono); font-size: .84em; padding: 1px 6px; border-radius: 6px;
+                      background: color-mix(in srgb, var(--violet) 10%, transparent); color: var(--fg); }
+  .g1 { background: linear-gradient(135deg, #7c5cff, #a48bff); } .g2 { background: linear-gradient(135deg, #ff5c8a, #ff9a6b); }
+  .g3 { background: linear-gradient(135deg, #12a9c9, #22d3ee); } .g4 { background: linear-gradient(135deg, #19b67c, #7ff0c0); }
+  .extra { margin-top: 18px; padding: 22px 24px; display: flex; gap: 18px; align-items: center; flex-wrap: wrap; }
+  .extra .glyph { width: 44px; height: 44px; border-radius: 12px; display: grid; place-items: center; color: #fff; flex: none; }
+  .extra .glyph svg { width: 22px; height: 22px; }
+  .extra > div:not(.glyph) { flex: 1; min-width: 240px; }
+  .extra h3 { margin: 0 0 2px; font-size: 1.05rem; }
+  .extra p { margin: 0; color: var(--muted); font-size: .95rem; }
+
+  /* oracles */
+  .bugs { display: grid; grid-template-columns: repeat(5, 1fr); gap: 14px; }
+  @media (max-width: 980px) { .bugs { grid-template-columns: repeat(3, 1fr); } }
+  @media (max-width: 600px) { .bugs { grid-template-columns: 1fr 1fr; } }
+  .bug { padding: 22px 20px; }
+  .bug .em { font-size: 1.6rem; line-height: 1; display: block; margin-bottom: 14px; }
+  .bug h3 { margin: 0 0 6px; font-size: 1.02rem; }
+  .bug p { margin: 0; color: var(--muted); font-size: .9rem; line-height: 1.5; }
+  .rules { margin-top: 26px; display: flex; flex-wrap: wrap; gap: 10px; }
+  .pill { display: inline-flex; align-items: center; gap: 8px; padding: 8px 14px; border-radius: 999px; font-size: .88rem;
+          border: 1px solid var(--line); background: var(--card); color: var(--muted); }
+  .pill b { color: var(--fg); font-weight: 600; }
+
+  /* status */
+  .timeline { display: grid; gap: 0; }
+  .row { display: grid; grid-template-columns: 150px 1fr auto; gap: 22px; padding: 20px 24px; border-bottom: 1px solid var(--line); align-items: baseline; }
+  .row:last-child { border-bottom: 0; }
+  @media (max-width: 680px) { .row { grid-template-columns: 1fr; gap: 4px; } .row .badge { justify-self: start; margin-top: 8px; } }
+  .row time { font: 600 .82rem var(--mono); color: var(--muted); }
+  .row h3 { margin: 0 0 3px; font-size: 1.02rem; }
+  .row p { margin: 0; color: var(--muted); font-size: .93rem; }
+  .badge { font: 600 .74rem var(--mono); padding: 4px 10px; border-radius: 999px; white-space: nowrap; letter-spacing: .02em; }
+  .b-ok { background: color-mix(in srgb, var(--green) 16%, transparent); color: color-mix(in srgb, var(--green) 70%, var(--fg)); }
+  .b-wip { background: color-mix(in srgb, var(--amber) 18%, transparent); color: color-mix(in srgb, var(--amber) 60%, var(--fg)); }
+  .b-plan { background: color-mix(in srgb, var(--muted) 14%, transparent); color: var(--muted); }
+
+  /* team */
+  .team { display: grid; grid-template-columns: repeat(5, 1fr); gap: 16px; }
+  @media (max-width: 1000px) { .team { grid-template-columns: repeat(3, 1fr); } }
+  @media (max-width: 620px) { .team { grid-template-columns: 1fr 1fr; } }
+  .person { padding: 24px 20px; text-align: left; transition: transform .2s, box-shadow .2s; }
+  .person:hover { transform: translateY(-3px); }
+  .avatar { width: 56px; height: 56px; border-radius: 16px; overflow: hidden; margin-bottom: 16px;
+            box-shadow: inset 0 0 0 1px rgba(0,0,0,.06); }
+  .avatar svg { display: block; width: 100%; height: 100%; }
+  .person h3 { margin: 0; font-size: 1.04rem; letter-spacing: -.01em; }
+  .person .id { font: .8rem var(--mono); color: var(--muted); margin: 2px 0 12px; }
+  .person .wp { font: 700 .7rem var(--mono); letter-spacing: .08em; color: var(--violet); }
+  .person .role { margin: 2px 0 0; font-size: .88rem; color: var(--muted); line-height: 1.45; }
+  .advisors { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 16px; }
+  @media (max-width: 620px) { .advisors { grid-template-columns: 1fr; } }
+  .advisor { padding: 22px 24px; display: flex; align-items: center; gap: 16px; }
+  .advisor .avatar { width: 48px; height: 48px; margin: 0; border-radius: 14px; flex: none; }
+  .advisor small { display: block; font: 700 .7rem var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+  .advisor b { font-size: 1.05rem; }
+
+  /* reports */
+  .docs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+  @media (max-width: 860px) { .docs { grid-template-columns: 1fr; } }
+  .doc { padding: 24px; display: flex; flex-direction: column; gap: 14px; text-decoration: none; min-height: 180px;
+         transition: transform .2s, border-color .2s; }
+  a.doc:hover { transform: translateY(-3px); border-color: color-mix(in srgb, var(--violet) 55%, var(--line)); }
+  .doc .file { width: 42px; height: 52px; border-radius: 6px 14px 6px 6px; position: relative;
+               background: linear-gradient(160deg, var(--violet), #5b7cff); }
+  .doc .file::after { content: "PDF"; position: absolute; bottom: 7px; left: 0; right: 0; text-align: center;
+                      font: 700 .62rem var(--mono); color: #fff; letter-spacing: .05em; }
+  .doc.soon .file { background: color-mix(in srgb, var(--muted) 25%, transparent); }
+  .doc.soon .file::after { color: var(--muted); }
+  .doc h3 { margin: 0; font-size: 1.08rem; letter-spacing: -.01em; }
+  .doc p { margin: auto 0 0; font-size: .88rem; color: var(--muted); }
+  .doc .go { color: var(--violet); font-weight: 600; }
+
+  /* repo */
+  .repo { margin-top: 18px; padding: 22px 24px; display: flex; align-items: center; gap: 18px; flex-wrap: wrap; text-decoration: none;
+          transition: border-color .2s; }
+  .repo:hover { border-color: color-mix(in srgb, var(--violet) 55%, var(--line)); }
+  .repo svg { width: 34px; height: 34px; flex: none; }
+  .repo div { flex: 1; min-width: 220px; }
+  .repo b { font-size: 1.05rem; } .repo p { margin: 2px 0 0; color: var(--muted); font-size: .92rem; }
+
+  footer { background: var(--ink); color: #8f97b3; padding: 44px 0; font-size: .9rem; }
+  footer .wrap { display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; align-items: center; }
+  footer .brand { color: #e6e9f5; }
+
+  .reveal { opacity: 0; transform: translateY(18px); transition: opacity .7s ease, transform .7s ease; }
+  .reveal.on { opacity: 1; transform: none; }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation: none !important; transition: none !important; }
+    .reveal { opacity: 1; transform: none; }
+  }
 </style>
 </head>
 <body>
-<main>
-  <h1>PixelMind</h1>
-  <p class="pron">Pronounced <b>PIK-sul-mynd</b> (/ˈpɪksəl maɪnd/)</p>
-  <p class="tag">Low-cost autonomous game testing with hierarchical AI agents<br>
-  Bilkent University · CS491/492 Senior Design Project · 2026–2027</p>
 
-  <h2>About the Project</h2>
-  <p>Mobile game studios still rely heavily on manual QA because automated options fall short: random-tap tools do not
-  understand the game and get stuck, while AI agents that send every frame to large multimodal models are too expensive
-  to run at scale. PixelMind is an autonomous agent that tests 2D mobile games like a human tester, at a fraction of that
-  cost. Lightweight local vision models turn each screen into a structured description of buttons, text and game state;
-  a small decision layer handles routine actions, and a large language model is called only when the agent gets stuck.
-  PixelMind explores games on its own, reports freezes, soft-locks and rendering glitches with steps to reproduce, and
-  will be benchmarked on bug-detection rate and cost per test hour against existing approaches.</p>
-
-  <h2>Team</h2>
-  <table>
-    <tr><th>Name</th><th>Student ID</th></tr>
-    <tr><td>Deniz Çağlar</td><td>22201738</td></tr>
-    <tr><td>Eda Eylül Aslan</td><td>22202639</td></tr>
-    <tr><td>Engin Ermiş</td><td>22203167</td></tr>
-    <tr><td>Erenalp Yuca</td><td>22201745</td></tr>
-    <tr><td>Kerem Varnalı</td><td>22202788</td></tr>
-  </table>
-
-  <h2>Supervisor &amp; Innovation Expert</h2>
-  <table>
-    <tr><th>Role</th><th>Name</th></tr>
-    <tr><td>Supervisor</td><td>Selim Aksoy</td></tr>
-    <tr><td>Innovation Expert</td><td>Enis Kerem Çakmak</td></tr>
-  </table>
-
-  <h2>Reports</h2>
-  <div class="card">
-    <ul>
-      <li><a href="reports/T2622_Project_Specification_Document.pdf">Project Specification Document</a> (PDF)</li>
-      <li>Analysis and Requirements Report – <i>coming soon</i></li>
-      <li>Detailed Design Report – <i>coming soon</i></li>
-    </ul>
+<nav class="nav">
+  <div class="wrap">
+    <a class="brand" href="#top"><span class="logo"><i></i><i></i><i></i><i></i></span>PixelMind</a>
+    <div class="nav-links">
+      <a href="#about">About</a><a href="#how">How it works</a><a href="#status">Status</a>
+      <a href="#team">Team</a><a href="#reports">Reports</a>
+    </div>
   </div>
+</nav>
 
-  <h2>Repositories</h2>
-  <div class="card">
-    <ul>
-      <li>Source code – <a href="https://github.com/pixelmind-bilkent/PixelMind">github.com/pixelmind-bilkent/PixelMind</a> (the code is on the <a href="https://github.com/pixelmind-bilkent/PixelMind/tree/feat/agent-skeleton">feat/agent-skeleton</a> branch)</li>
-    </ul>
+<header class="hero" id="top">
+  <div class="wrap">
+    <div>
+      <span class="eyebrow"><span class="dot"></span>Bilkent CS491/492 · Team T2622</span>
+      <h1><span class="grad">PixelMind</span></h1>
+      <p class="pron">Pronounced <b>PIK-sul-mynd</b> (/ˈpɪksəl maɪnd/)</p>
+      <p class="lede"><strong>Low-cost autonomous game testing</strong> with hierarchical AI agents that play 2D mobile games like a human tester.</p>
+      <div class="cta">
+        <a class="btn btn-primary" href="reports/T2622_Project_Specification_Document.pdf">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3v5h5M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M9 14h6M9 17h4"/></svg>
+          Project specification</a>
+        <a class="btn btn-ghost" href="https://github.com/pixelmind-bilkent/PixelMind">
+          <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 .5a11.5 11.5 0 0 0-3.64 22.41c.58.1.79-.25.79-.56v-2c-3.2.7-3.88-1.37-3.88-1.37-.53-1.33-1.3-1.69-1.3-1.69-1.05-.72.08-.7.08-.7 1.16.08 1.78 1.2 1.78 1.2 1.03 1.77 2.71 1.26 3.37.96.1-.75.4-1.26.73-1.55-2.55-.29-5.24-1.28-5.24-5.69 0-1.26.45-2.29 1.19-3.1-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.77 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.84 1.19 3.1 0 4.42-2.7 5.39-5.26 5.68.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 12 .5z"/></svg>
+          Source code</a>
+      </div>
+      <p class="meta"><span>Bilkent University</span> · <span>Department of Computer Engineering</span> · <span>2026–2027</span></p>
+    </div>
+
+    <div class="console" aria-label="Illustration of the agent testing a match-3 game">
+      <div class="console-bar"><i></i><i></i><i></i><span class="title">pixelmind run gemmatch3-bugs</span><span class="live">LIVE</span></div>
+      <div class="board-wrap">
+        <div class="board" id="board"></div>
+        <div class="cursor" id="cursor"></div>
+      </div>
+      <div class="log" id="log"></div>
+      <div class="caption">Illustration. The log lines come from a real run on our test game, 20 Dec 2026.</div>
+    </div>
   </div>
+</header>
 
-  <footer>Department of Computer Engineering, Bilkent University</footer>
-</main>
+<div class="stats">
+  <div class="wrap">
+    <div class="card grid reveal">
+      <div class="stat"><b>6 / 6</b><span>injected bugs caught on our Unity test game</span></div>
+      <div class="stat"><b>≈ 4 min</b><span>for a 200-step run, rule-based agent</span></div>
+      <div class="stat"><b>$0.00</b><span>model cost of that run: no model call needed</span></div>
+      <div class="stat"><b>5 / 5</b><span>bugs found in the built-in demo game</span></div>
+    </div>
+    <p class="footnote">Measured on 20 Dec 2026 on Gem-Match3 with bugs we injected ourselves. On a commercial game (Royal Kingdom) no oracle has fired yet.</p>
+  </div>
+</div>
+
+<section id="about">
+  <div class="wrap about">
+    <div class="reveal">
+      <p class="kicker">About the project</p>
+      <h2>Game QA that thinks only when it has to.</h2>
+    </div>
+    <div class="reveal">
+      <p>Mobile game studios still rely heavily on manual QA because automated options fall short.</p>
+      <p>Random-tap tools do not understand the game and get stuck, while AI agents that send every frame to large
+      multimodal models are too expensive to run at scale. PixelMind is an autonomous agent that tests 2D mobile games
+      like a human tester, at a fraction of that cost. Lightweight local vision models turn each screen into a structured
+      description of buttons, text and game state; a small decision layer handles routine actions, and a large language
+      model is called only when the agent gets stuck. PixelMind explores games on its own, reports freezes, soft-locks and
+      rendering glitches with steps to reproduce, and will be benchmarked on bug-detection rate and cost per test hour
+      against existing approaches.</p>
+      <div class="compare">
+        <div class="card cmp bad"><div class="ic">🎲</div><div><h3>Random tappers</h3><p>Cheap, but blind: they do not know what a level is and stall on the first menu.</p></div></div>
+        <div class="card cmp bad"><div class="ic">💸</div><div><h3>Model on every frame</h3><p>Understands the game, but pays for a large model call at every step.</p></div></div>
+        <div class="card cmp good"><div class="ic">⚡</div><div><h3>PixelMind</h3><p>Cheap rules and a small model first; the large vision model only when the agent is unsure or stuck.</p></div></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="alt" id="how">
+  <div class="wrap">
+    <p class="kicker reveal">How it works</p>
+    <h2 class="reveal">One loop: look, check, decide, act.</h2>
+    <p class="sub reveal">Every component is a plugin chosen by a YAML profile, so a new game or device does not change the agent.</p>
+    <div class="pipe">
+      <div class="card step reveal">
+        <span class="n">01</span>
+        <div class="glyph g1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg></div>
+        <h3>Observe</h3>
+        <p>Inside a Unity game, our <b>PixelMind Bridge</b> reports buttons, texts, counters and the board exactly. On games we cannot open, OCR and contours read the screenshot.</p>
+      </div>
+      <div class="card step reveal">
+        <span class="n">02</span>
+        <div class="glyph g2"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2 3 6v6c0 5 3.8 9.3 9 10 5.2-.7 9-5 9-10V6z"/><path d="m9 12 2 2 4-4"/></svg></div>
+        <h3>Check</h3>
+        <p>Oracles watch every step for crashes, freezes, soft locks, rendering glitches and broken game rules.</p>
+      </div>
+      <div class="card step reveal">
+        <span class="n">03</span>
+        <div class="glyph g3"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"/><circle cx="12" cy="12" r="3"/></svg></div>
+        <h3>Decide</h3>
+        <p>A board solver plays the level; guards remove anything that could spend money. A fast text model decides, and escalates to a vision model when unsure.</p>
+      </div>
+      <div class="card step reveal">
+        <span class="n">04</span>
+        <div class="glyph g4"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3v5h5M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M9 13h6M9 17h6"/></svg></div>
+        <h3>Report</h3>
+        <p>Each finding comes with the steps to reproduce it, a short clip and the game's own logs, as HTML, Markdown and JUnit.</p>
+      </div>
+    </div>
+    <div class="card extra reveal">
+      <div class="glyph g1" style="background:linear-gradient(135deg,#ff5c8a,#7c5cff)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m8 9-4 3 4 3M16 9l4 3-4 3M13.5 5l-3 14"/></svg></div>
+      <div><h3>Test cases from the game's code</h3>
+      <p>PixelMind reads the game's C# code for buttons, handlers and counters, asks a small model to write test cases, checks them against the code, and runs them through the Bridge.</p></div>
+    </div>
+  </div>
+</section>
+
+<section id="catches">
+  <div class="wrap">
+    <p class="kicker reveal">What it catches</p>
+    <h2 class="reveal">Five oracles, one rule: never spend.</h2>
+    <p class="sub reveal">Each oracle was checked against a bug we injected into our test game on purpose.</p>
+    <div class="bugs">
+      <div class="card bug reveal"><span class="em">💥</span><h3>Crash</h3><p>Unhandled exceptions, with the stack frame that threw.</p></div>
+      <div class="card bug reveal"><span class="em">🧊</span><h3>Freeze</h3><p>The game's main thread stops answering.</p></div>
+      <div class="card bug reveal"><span class="em">🔒</span><h3>Soft lock</h3><p>A screen with no way out, however many taps.</p></div>
+      <div class="card bug reveal"><span class="em">🎨</span><h3>Rendering</h3><p>Missing textures and other visual glitches.</p></div>
+      <div class="card bug reveal"><span class="em">⚖️</span><h3>Invariants</h3><p>Game rules: a swap uses a move, a booster is not free.</p></div>
+    </div>
+    <div class="rules reveal">
+      <span class="pill">🛡️ <b>Guards</b> remove purchases, ads and boosters before any tap</span>
+      <span class="pill">📱 Only the game's own app is ever touched</span>
+      <span class="pill">🚫 No reverse engineering of commercial games</span>
+    </div>
+  </div>
+</section>
+
+<section class="alt" id="status">
+  <div class="wrap">
+    <p class="kicker reveal">Where we are</p>
+    <h2 class="reveal">Progress, with dates.</h2>
+    <p class="sub reveal">What was measured, on what, and when.</p>
+    <div class="card timeline reveal">
+      <div class="row"><time>Dec 2026</time><div><h3>Agent, oracles and reports</h3><p>The full loop runs on a built-in fake game with five injected bugs, and finds all five.</p></div><span class="badge b-ok">done</span></div>
+      <div class="row"><time>19–20 Dec 2026</time><div><h3>PixelMind Bridge in a Unity game</h3><p>On Gem-Match3 with six injected bugs, a 200-step rule-based run catches all six in about four minutes.</p></div><span class="badge b-ok">done</span></div>
+      <div class="row"><time>20 Dec 2026</time><div><h3>Test cases from code</h3><p>Cases generated from the game's C# code run through the Bridge; generated cases are checked against the code before they run.</p></div><span class="badge b-wip">in progress</span></div>
+      <div class="row"><time>20 Dec 2026</time><div><h3>Vision fallback, measured against the Bridge</h3><p>First measurement on 9 frames: 78% of buttons found, 71% of texts read exactly, 0.31 s per frame.</p></div><span class="badge b-wip">in progress</span></div>
+      <div class="row"><time>Dec 2026</time><div><h3>Royal Kingdom on an iPhone</h3><p>The agent plays levels from the outside, screenshots and taps only. No oracle has fired yet.</p></div><span class="badge b-wip">in progress</span></div>
+      <div class="row"><time>Spring 2027</time><div><h3>Evaluation</h3><p>Recall and false alarms against a random baseline, and cost against a model-every-step agent, on at least two games.</p></div><span class="badge b-plan">planned</span></div>
+    </div>
+  </div>
+</section>
+
+<section id="team">
+  <div class="wrap">
+    <p class="kicker reveal">Team</p>
+    <h2 class="reveal">Five people, five work packages.</h2>
+    <p class="sub reveal">Bilkent University, Department of Computer Engineering.</p>
+    <div class="team">
+      <div class="card person reveal"><div class="avatar" data-name="Deniz Çağlar"></div><h3>Deniz Çağlar</h3><div class="id">22201738</div><div class="wp">WP1</div><p class="role">Agent core, decision layers, demo lead</p></div>
+      <div class="card person reveal"><div class="avatar" data-name="Eda Eylül Aslan"></div><h3>Eda Eylül Aslan</h3><div class="id">22202639</div><div class="wp">WP2</div><p class="role">Test cases from code, vision fallback</p></div>
+      <div class="card person reveal"><div class="avatar" data-name="Engin Ermiş"></div><h3>Engin Ermiş</h3><div class="id">22203167</div><div class="wp">WP5</div><p class="role">Console, reporting, CI, evaluation</p></div>
+      <div class="card person reveal"><div class="avatar" data-name="Erenalp Yuca"></div><h3>Erenalp Yuca</h3><div class="id">22201745</div><div class="wp">WP3</div><p class="role">PixelMind Bridge and oracles</p></div>
+      <div class="card person reveal"><div class="avatar" data-name="Kerem Varnalı"></div><h3>Kerem Varnalı</h3><div class="id">22202788</div><div class="wp">WP4</div><p class="role">Test game, adapter, injected bugs</p></div>
+    </div>
+    <div class="advisors">
+      <div class="card advisor reveal"><div class="avatar" data-name="Selim Aksoy"></div><div><small>Supervisor</small><b>Selim Aksoy</b></div></div>
+      <div class="card advisor reveal"><div class="avatar" data-name="Enis Kerem Çakmak"></div><div><small>Innovation Expert</small><b>Enis Kerem Çakmak</b></div></div>
+    </div>
+  </div>
+</section>
+
+<section class="alt" id="reports">
+  <div class="wrap">
+    <p class="kicker reveal">Reports</p>
+    <h2 class="reveal">Documents.</h2>
+    <div class="docs">
+      <a class="card doc reveal" href="reports/T2622_Project_Specification_Document.pdf"><span class="file"></span><h3>Project Specification Document</h3><p><span class="go">Open PDF →</span></p></a>
+      <div class="card doc soon reveal"><span class="file"></span><h3>Analysis and Requirements Report</h3><p>Coming soon</p></div>
+      <div class="card doc soon reveal"><span class="file"></span><h3>Detailed Design Report</h3><p>Coming soon</p></div>
+    </div>
+    <a class="card repo reveal" href="https://github.com/pixelmind-bilkent/PixelMind">
+      <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 .5a11.5 11.5 0 0 0-3.64 22.41c.58.1.79-.25.79-.56v-2c-3.2.7-3.88-1.37-3.88-1.37-.53-1.33-1.3-1.69-1.3-1.69-1.05-.72.08-.7.08-.7 1.16.08 1.78 1.2 1.78 1.2 1.03 1.77 2.71 1.26 3.37.96.1-.75.4-1.26.73-1.55-2.55-.29-5.24-1.28-5.24-5.69 0-1.26.45-2.29 1.19-3.1-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.77 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.84 1.19 3.1 0 4.42-2.7 5.39-5.26 5.68.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 12 .5z"/></svg>
+      <div><b>github.com/pixelmind-bilkent/PixelMind</b><p>Source code. The code is on the <span class="mono">feat/agent-skeleton</span> branch.</p></div>
+      <span class="go" style="color:var(--violet);font-weight:600">View repository →</span>
+    </a>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap">
+    <a class="brand" href="#top"><span class="logo"><i></i><i></i><i></i><i></i></span>PixelMind</a>
+    <span>Department of Computer Engineering, Bilkent University · CS491/492 · 2026–2027</span>
+  </div>
+</footer>
+
+<script>
+(() => {
+  const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  // ---- pixel avatars: a symmetric 5x5 pattern from the name, no photos ----
+  const palette = [["#7c5cff", "#ede8ff"], ["#12a9c9", "#e0f8fd"], ["#e83a6c", "#ffe6ee"], ["#f39a1f", "#fff1dc"], ["#19b67c", "#dcf8ec"]];
+  document.querySelectorAll(".avatar[data-name]").forEach((el, idx) => {
+    let h = 2166136261;
+    for (const ch of el.dataset.name) { h ^= ch.codePointAt(0); h = Math.imul(h, 16777619) >>> 0; }
+    const [fg, bg] = palette[idx % palette.length];
+    let cells = "";
+    for (let y = 0; y < 5; y++) for (let x = 0; x < 3; x++) {
+      if ((h >>> (y * 3 + x + 3)) & 1) {
+        cells += `<rect x="${x + 1}" y="${y + 1}" width="1" height="1"/>`;
+        if (x < 2) cells += `<rect x="${5 - x}" y="${y + 1}" width="1" height="1"/>`;
+      }
+    }
+    el.innerHTML = `<svg viewBox="0 0 7 7" shape-rendering="crispEdges"><rect width="7" height="7" fill="${bg}"/><g fill="${fg}">${cells}</g></svg>`;
+  });
+
+  // ---- reveal on scroll ----
+  const io = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { e.target.classList.add("on"); io.unobserve(e.target); } }), { threshold: .12 });
+  document.querySelectorAll(".reveal").forEach(el => io.observe(el));
+
+  // ---- the board: an illustration of the agent swapping tiles ----
+  const N = 7, COLORS = 5, board = document.getElementById("board"), cursor = document.getElementById("cursor");
+  const logEl = document.getElementById("log");
+  let grid = [], cells = [];
+  const rnd = n => Math.floor(Math.random() * n);
+  function fresh(r, c) { // a colour that does not make three in a row at start
+    let k; do { k = rnd(COLORS); } while ((c > 1 && grid[r][c-1] === k && grid[r][c-2] === k) || (r > 1 && grid[r-1][c] === k && grid[r-2][c] === k));
+    return k;
+  }
+  for (let r = 0; r < N; r++) { grid.push([]); for (let c = 0; c < N; c++) grid[r].push(fresh(r, c)); }
+  for (let i = 0; i < N * N; i++) { const d = document.createElement("div"); board.appendChild(d); cells.push(d); }
+  const paint = () => cells.forEach((d, i) => { d.className = "gem c" + grid[Math.floor(i / N)][i % N]; });
+  paint();
+
+  function matches(g) {
+    const hit = new Set();
+    for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) {
+      const k = g[r][c];
+      if (c < N - 2 && g[r][c+1] === k && g[r][c+2] === k) [0,1,2].forEach(d => hit.add(r * N + c + d));
+      if (r < N - 2 && g[r+1][c] === k && g[r+2][c] === k) [0,1,2].forEach(d => hit.add((r + d) * N + c));
+    }
+    return hit;
+  }
+  function findSwap() {
+    const opts = [];
+    for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) for (const [dr, dc] of [[0,1],[1,0]]) {
+      const r2 = r + dr, c2 = c + dc; if (r2 >= N || c2 >= N) continue;
+      const g = grid.map(row => row.slice()); [g[r][c], g[r2][c2]] = [g[r2][c2], g[r][c]];
+      if (matches(g).size) opts.push([r, c, r2, c2]);
+    }
+    return opts.length ? opts[rnd(opts.length)] : null;
+  }
+  function moveCursor(i) {
+    const cell = cells[i], wrap = board.parentElement.getBoundingClientRect(), b = cell.getBoundingClientRect();
+    cursor.style.transform = `translate(${b.left - wrap.left + b.width / 2 - 13}px, ${b.top - wrap.top + b.height / 2 - 13}px)`;
+  }
+  const lines = [
+    ["s", "observe · bridge: 13 buttons, board 9×8, moves_left 30"],
+    ["", "step 2 · swap (3,4)↔(4,4) · moves 30 → 29"],
+    ["err", "<span class='tag'>CRASH</span>step 4 · tap 'Settings' · NullReferenceException"],
+    ["err", "<span class='tag'>FREEZE</span>step 9 · tap 'Spin' · main thread still for 12 s"],
+    ["err", "<span class='tag'>RULE</span>step 12 · a booster did not cost coins"],
+    ["err", "<span class='tag'>RENDER</span>step 23 · magenta placeholder texture on the board"],
+    ["err", "<span class='tag'>RULE</span>step 47 · a swap that moved tiles used no move"],
+    ["err", "<span class='tag'>SOFT LOCK</span>step 90 · no way out after 25 actions"],
+    ["ok", "done · 200 steps · 6/6 injected bugs · model cost $0.00"],
+  ];
+  let li = 0;
+  function log() {
+    const [cls, txt] = lines[li % lines.length]; li++;
+    const d = document.createElement("div"); d.className = cls; d.innerHTML = txt; logEl.appendChild(d);
+    while (logEl.children.length > 7) logEl.firstChild.remove();
+  }
+  const wait = ms => new Promise(r => setTimeout(r, ms));
+  async function clear() {
+    let hit = matches(grid);
+    while (hit.size) {
+      hit.forEach(i => cells[i].classList.add("pop"));
+      await wait(280);
+      for (let c = 0; c < N; c++) { // gravity
+        const col = []; for (let r = N - 1; r >= 0; r--) if (!hit.has(r * N + c)) col.push(grid[r][c]);
+        for (let r = N - 1, j = 0; r >= 0; r--, j++) grid[r][c] = j < col.length ? col[j] : rnd(COLORS);
+      }
+      paint();
+      hit.forEach(i => { cells[i].classList.add("drop"); });
+      await wait(360);
+      hit = matches(grid);
+    }
+  }
+  async function loop() {
+    log(); log();
+    while (true) {
+      const s = findSwap();
+      if (!s) { for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) grid[r][c] = fresh(r, c); paint(); await wait(400); continue; }
+      const [r, c, r2, c2] = s, a = r * N + c, b = r2 * N + c2;
+      moveCursor(a); await wait(600);
+      cursor.classList.remove("tap"); void cursor.offsetWidth; cursor.classList.add("tap");
+      cells[a].classList.add("focus"); await wait(220);
+      moveCursor(b); await wait(450);
+      [grid[r][c], grid[r2][c2]] = [grid[r2][c2], grid[r][c]]; paint();
+      await wait(180);
+      await clear();
+      log();
+      await wait(700);
+    }
+  }
+  if (reduce) { lines.forEach(() => log()); } else { requestAnimationFrame(() => { moveCursor(24); loop(); }); }
+})();
+</script>
 </body>
 </html>
