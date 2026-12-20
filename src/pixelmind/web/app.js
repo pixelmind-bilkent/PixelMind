@@ -131,7 +131,7 @@ function drawNow(ev) {
   $("n-cost").textContent = `$${ev.cost.toFixed(4)}`;
   $("progress-fill").style.width = `${Math.min(100, (100 * ev.step) / ev.max_steps)}%`;
   const tally = Object.entries(ev.layers || {}).map(([k, n]) => `${LAYER[k] || k} ${n}`).join(", ");
-  $("layers").textContent = tally ? `Decisions so far by layer: ${tally}` : "";
+  $("layers").textContent = tally;  // under the "Decisions" title: "Jev 41, Qwen-VL 3"
   if (!a) {
     $("now-label").textContent = `Step ${ev.step}`;
     $("now-action").textContent = ev.note || "Looking at the screen";
@@ -179,8 +179,10 @@ function drawInside(ev) {
   const rest = counters.length - MAX_COUNTERS_SHOWN;
   $("counters-more").textContent = rest > 0 ? `${rest} more that changed less recently are not shown.` : "";
   $("elements").innerHTML = b.elements.map((e) => {
-    const state = e.covered_by ? "covered" : e.interactable ? "ready" : "off";
-    const says = e.covered_by ? `covered by ${e.covered_by}` : e.interactable ? "ready" : "disabled";
+    // The Bridge says "nothing (not raycastable)" when no part of the button takes a tap: not covered, just dead.
+    const dead = e.covered_by && /^nothing\b/.test(e.covered_by);
+    const state = dead ? "off" : e.covered_by ? "covered" : e.interactable ? "ready" : "off";
+    const says = dead ? "takes no taps" : e.covered_by ? `covered by ${e.covered_by}` : e.interactable ? "ready" : "disabled";
     return `<li class="${state}"><span title="${escapeHtml(e.path)}">${escapeHtml(e.label || e.path)}</span>
       <span class="el-state">${escapeHtml(says)}</span></li>`;
   }).join("") || "<li><span>No buttons on this screen</span></li>";
@@ -242,7 +244,9 @@ function drawBugs(list, bugs, runId, fresh) {
     if (fresh) node.classList.add("fresh");
     if (b.clip && runId) node.querySelector(".clip").src = `/runs/${runId}/${b.clip}`;
     else node.querySelector(".clip").remove();
-    node.querySelector(".bug-title").textContent = b.title + (b.needs_review ? " (needs review)" : "");
+    node.querySelector(".bug-sev").textContent = [b.severity, b.needs_review ? "needs review" : ""]
+      .filter(Boolean).join(" \u00b7 ");
+    node.querySelector(".bug-title").textContent = b.title;
     node.querySelector(".bug-detail").textContent = `Step ${b.step}. ${b.detail}`;
     node.querySelector(".repro").innerHTML = b.repro.map((r) => `<li>${escapeHtml(r)}</li>`).join("");
     list.prepend(node);
