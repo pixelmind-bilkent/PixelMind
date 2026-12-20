@@ -1,4 +1,4 @@
-"""OCR perception against the Bridge's ground truth (issue #29, roadmap 2.4).
+"""OCR perception against the Bridge's ground truth (issue #29).
 
 The OCR path (`state.Perception`: RapidOCR + contours) is what PixelMind uses on games it cannot open, such as
 Royal Kingdom on the phone. On a Unity game with the PixelMind Bridge we know what is really on screen, so the
