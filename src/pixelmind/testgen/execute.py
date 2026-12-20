@@ -41,6 +41,10 @@ class CaseResult:
     checks: list[dict] = field(default_factory=list)
     logs: list[str] = field(default_factory=list)
     duration_s: float = 0.0
+    # Every value the game reported, at the start (first settled value per key) and after the last step. Used by
+    # testgen/reference.py to take the expectations from a clean build; not written to results.json.
+    before: dict = field(default_factory=dict, repr=False)
+    after: dict = field(default_factory=dict, repr=False)
 
 
 # ---- looking at the game ----------------------------------------------------------------------------------------
@@ -294,6 +298,7 @@ class CaseRunner:
             snap = self._settled(keys)
             after = snap.get("state", {}).get("values", {})
             texts = snap.get("ui", {}).get("texts", [])
+            res.before, res.after = before, dict(after)
             res.checks = [check(e, before, after, texts) for e in case["expect"]]
             failed = [c for c in res.checks if not c["ok"]]
             if failed:
@@ -342,7 +347,8 @@ def _counts(results: list[CaseResult]) -> dict[str, int]:
 
 
 def write_report(out: Path, name: str, results: list[CaseResult]) -> None:
-    (out / "results.json").write_text(json.dumps([asdict(r) for r in results], indent=2, ensure_ascii=False))
+    rows = [{k: v for k, v in asdict(r).items() if k not in ("before", "after")} for r in results]
+    (out / "results.json").write_text(json.dumps(rows, indent=2, ensure_ascii=False))
     passed = sum(r.status == "pass" for r in results)
     lines = [f"# PixelMind test cases: {name}", "",
              f"- Result: **{passed}/{len(results)} passed**"

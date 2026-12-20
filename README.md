@@ -59,14 +59,20 @@ One [OpenRouter](https://openrouter.ai) key serves both layers. Copy `.env.examp
 ```bash
 pixelmind testgen generate ~/Developer/GemMatch3 --offline --level-path "Level 1,Play" --out cases.json
 pixelmind testgen run cases.json --profile profiles/gemmatch3.yaml    # pass/fail report and junit.xml
+pixelmind testgen record cases.json --profile profiles/gemmatch3.yaml --out ref.json   # checks from the clean build
+pixelmind testgen run ref.json --profile profiles/gemmatch3-bugs.yaml
 ```
 
 `testgen` reads the game's C# for buttons, handlers and counters, and its scenes and prefabs for the object each
 button field points at (`LevelPanel._startLevelButton` is `Play Button/Button` on screen) and the scene each class
 is in. Each case starts from the clean save. `--offline` uses rules and needs no key. Without `--offline` an
 OpenRouter model writes the cases. Every case it writes is checked, and repaired where the scene files say how.
-On Gem-Match3 (20 December 2026) 12 of 13 offline cases pass on the clean build. Model-written cases still
-expect values the model made up.
+On Gem-Match3 (20 December 2026) 12 of 13 offline cases pass on the clean build. Model-written cases
+expect values the model made up, so `record` runs each case twice on the clean build and rewrites its checks
+from what the game did there: the direction a counter moved, or its exact value, when both runs agree. Checks
+on values the game does not report, and cases whose steps do not run on the clean build, are dropped. A
+rewritten check that fails on another build is a difference from the clean build; bugs that the clean build
+has too are not found this way. `record` has not been tried on the real game yet.
 
 ## With a real game
 
