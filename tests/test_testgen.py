@@ -79,9 +79,9 @@ def test_offline_generator_is_valid_and_safe():
 def test_llm_generator_retries_with_errors(monkeypatch):
     replies = iter([
         'Here you go:\n```json\n[{"id": "bad id", "title": "x", "steps": [], "expect": []}]\n```',
-        ('[{"id": "buy-costs-coins", "title": "Buying a gem costs coins", "steps": [{"action": "tap_label", '
-        '"arg": "Shop"}, {"action": "tap_label", "arg": "BUY GEM"}], '
-        '"expect": [{"state": "Wallet.m_Coins", "op": "decreases"}]}]'),
+        ('[{"id": "settings-keeps-coins", "title": "Opening settings does not change the coins", '
+        '"steps": [{"action": "tap_label", "arg": "Settings"}], '
+        '"expect": [{"state": "Wallet.m_Coins", "op": "unchanged"}]}]'),
     ])
     sent = []
 
@@ -91,7 +91,7 @@ def test_llm_generator_retries_with_errors(monkeypatch):
 
     monkeypatch.setattr(gen, "post_json", fake_post)
     cases, info = gen.generate_llm(scan_project(FIXTURE), n=1, api_key="test")
-    assert [c["id"] for c in cases] == ["buy-costs-coins"]
+    assert [c["id"] for c in cases] == ["settings-keeps-coins"]
     assert info["cost_usd"] == 0.002 and len(sent) == 2
     assert "invalid" in sent[1]["messages"][-1]["content"]
     assert "m_Coins" in sent[0]["messages"][0]["content"]  # the summary reached the prompt
@@ -277,3 +277,78 @@ def test_offline_rules_know_level_buttons_and_power_ups():
     assert set(cases) == {"open-music", "open-sound-toggle"}  # the power-up button spends a resource
     assert [s.get("arg") for s in cases["open-music"]["steps"][:4]] == ["Level 1", "Play", 4, "Music"]
     assert cases["open-sound-toggle"]["steps"][0]["arg"] == "Sound Toggle"
+
+
+def _gm3_like_summary():
+    from pixelmind.testgen.extract import ClassInfo, CodeSummary
+
+    return CodeSummary("x", 1, [
+        ClassInfo("LevelManager", "a.cs", counters=["LevelManager._moveCount"]),
+        ClassInfo("InGamePowerUpPanel", "b.cs", buttons=["jesterHatShuffleButton"]),
+        ClassInfo("SettingsPanel", "c.cs", buttons=["_settingsOpener", "_musicButton"]),
+    ])
+
+
+def test_case_problems_catch_what_the_schema_cannot():
+    summary, path = _gm3_like_summary(), ["Level 1", "Play"]
+
+    def case(cid, steps, expect=()):
+        return {"id": cid, "title": "t", "steps": steps, "expect": list(expect)}
+
+    ok = case("swap", [{"action": "tap_label", "arg": "Level 1"}, {"action": "tap_label", "arg": "Play"},
+                       {"action": "wait", "arg": 3}, {"action": "swipe_board", "arg": "auto"}],
+              [{"state": "LevelManager._moveCount", "op": "decreases"}])
+    assert gen.case_problems(ok, summary, path) == []
+    bad = {
+        "home-swipe": case("home-swipe", [{"action": "swipe_board", "arg": "auto"}]),
+        "wrong-order": case("wrong-order", [{"action": "tap_label", "arg": "Play"},
+                                            {"action": "tap_label", "arg": "Level 1"},
+                                            {"action": "swipe_board", "arg": "auto"}]),
+        "play-on": case("play-on", [{"action": "tap_label", "arg": "Play On"}]),
+        "jester": case("jester", [{"action": "tap_label", "arg": "Jester Hat Shuffle"}]),
+        "event": case("event", [{"action": "back"}], [{"state": "GameEvents.OnShuffleBoard", "op": "changes"}]),
+        "invented": case("invented", [{"action": "back"}], [{"state": "UserData.currentLevel", "op": "increases"}]),
+        "both-ways": case("both-ways", [{"action": "back"}],
+                          [{"state": "LevelManager._moveCount", "op": "increases"},
+                           {"state": "LevelManager._moveCount", "op": "decreases"}]),
+    }
+    for cid, c in bad.items():
+        assert gen.case_problems(c, summary, path), cid
+    assert "events are not values" in gen.case_problems(bad["event"], summary, path)[0]
+    assert "InGamePowerUpPanel" in gen.case_problems(bad["jester"], summary, path)[0]
+    kept, errors = gen.check_cases([ok, *bad.values()], summary, path)
+    assert [c["id"] for c in kept] == ["swap"] and len(errors) >= len(bad)
+
+
+def test_llm_gets_the_level_path_and_unsafe_cases_are_sent_back(monkeypatch):
+    replies = iter([
+        ('[{"id": "jester", "title": "x", "steps": [{"action": "tap_label", "arg": "Jester Hat Shuffle"}], '
+        '"expect": []}]'),
+        ('[{"id": "music", "title": "Music opens", "steps": [{"action": "tap_label", "arg": "Settings Opener"}, '
+        '{"action": "tap_label", "arg": "Music"}], "expect": []}]'),
+    ])
+    sent = []
+
+    def fake_post(url, key, body, timeout=0):
+        sent.append(body)
+        return {"choices": [{"message": {"content": next(replies)}}], "usage": {"cost": 0.0}}
+
+    monkeypatch.setattr(gen, "post_json", fake_post)
+    cases, _info = gen.generate_llm(_gm3_like_summary(), n=1, api_key="test", level_path=["Level 1", "Play"])
+    assert [c["id"] for c in cases] == ["music"] and len(sent) == 2
+    assert "tap_label 'Level 1' then tap_label 'Play'" in sent[0]["messages"][0]["content"]
+    assert "InGamePowerUpPanel" in sent[1]["messages"][-1]["content"]
+
+
+def test_llm_keeps_the_best_round(monkeypatch):
+    good = ('[{"id": "a", "title": "t", "steps": [{"action": "back"}], "expect": []}, '
+            '{"id": "b", "title": "t", "steps": [{"action": "tap_label", "arg": "Play On"}], "expect": []}]')
+    replies = iter([good, "sorry, here is nothing useful", "[]"])
+
+    def fake_post(url, key, body, timeout=0):
+        return {"choices": [{"message": {"content": next(replies)}}], "usage": {"cost": 0.0}}
+
+    monkeypatch.setattr(gen, "post_json", fake_post)
+    cases, info = gen.generate_llm(_gm3_like_summary(), n=2, api_key="test")
+    assert [c["id"] for c in cases] == ["a"]  # round 1, not the empty last round
+    assert any("Play On" in e for e in info["dropped"])

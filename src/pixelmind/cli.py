@@ -180,12 +180,12 @@ def cmd_testgen(args: argparse.Namespace) -> int:
         return 0
     if args.tg == "generate":
         summary = testgen.scan_project(args.project)
+        level_path = [p.strip() for p in args.level_path.split(",") if p.strip()]
         if args.offline:
-            level_path = [p.strip() for p in args.level_path.split(",") if p.strip()]
             cases = testgen.generate_offline(summary, args.n, level_path=level_path)
             info = {"model": "offline rules", "cost_usd": 0}
         else:
-            cases, info = testgen.generate_llm(summary, args.n, model=args.model)
+            cases, info = testgen.generate_llm(summary, args.n, model=args.model, level_path=level_path)
         Path(args.out).write_text(json.dumps(cases, indent=2, ensure_ascii=False) + "\n")
         print(f"{len(cases)} test cases -> {args.out} ({info['model']}, ${info['cost_usd']})")
         for err in info.get("dropped", [])[:10]:
@@ -275,7 +275,7 @@ def main(argv: list[str] | None = None) -> int:
     gen.add_argument("--model", default="qwen/qwen3-vl-30b-a3b-instruct")
     gen.add_argument("--offline", action="store_true", help="rule-based, no OpenRouter key needed")
     gen.add_argument("--level-path", default="Play",
-                     help="offline: buttons that open a level from the first screen, comma-separated")
+                     help="buttons that open a level from the first screen, comma-separated")
     tr = tgs.add_parser("run", help="run test cases through the PixelMind Bridge")
     tr.add_argument("cases")
     tr.add_argument("--profile", help="take port, app and bugs from a profile, e.g. profiles/gemmatch3.yaml")
