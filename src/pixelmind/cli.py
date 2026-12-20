@@ -7,6 +7,7 @@
     pixelmind bench-unity profiles/gemmatch3-bugs.yaml   # recall and false alarms on the Unity test game
     pixelmind testgen generate ~/Developer/GemMatch3 --out testcases.json   # WP2: cases from the C# code
     pixelmind testgen run testcases.json --profile profiles/gemmatch3.yaml
+    pixelmind testgen record testcases.json --profile profiles/gemmatch3.yaml --out ref.json  # checks from the clean build
     pixelmind bench-perception profiles/gemmatch3.yaml   # OCR perception against the Bridge's ground truth
 """
 
@@ -171,7 +172,7 @@ def cmd_testgen(args: argparse.Namespace) -> int:
         for err in info.get("dropped", [])[:10]:
             print(f"  dropped: {err}")
         return 0 if cases else 1
-    # run
+    # run, record
     from .device.unity import UnityBridgeDevice
 
     cases, errors = testgen.validate_cases(json.loads(Path(args.cases).read_text()))
@@ -186,10 +187,25 @@ def cmd_testgen(args: argparse.Namespace) -> int:
         port = args.port
     if args.bugs is not None:
         bugs = [b for b in args.bugs.split(",") if b]
+    elif args.tg == "record":
+        bugs = []  # the reference is the clean build, also with a profile that turns bugs on
     if args.only:
         cases = [c for c in cases if c["id"] in args.only]
     device = UnityBridgeDevice(port=port, app=app, bugs=bugs, fresh_data=fresh)
     logging.getLogger("pixelmind").setLevel(logging.INFO)
+    if args.tg == "record":
+        try:
+            device.start_app()
+            runs = [testgen.run_cases(device, cases, out_root=args.runs, name="reference", settle_s=settle)[1]
+                    for _ in range(args.repeat)]
+        finally:
+            device.close()
+        kept, notes = testgen.expectations_from(cases, runs)
+        Path(args.out).write_text(json.dumps(kept, indent=2, ensure_ascii=False) + "\n")
+        for note in notes:
+            print(f"  {note}")
+        print(f"\n{len(kept)}/{len(cases)} cases kept, checks taken from {args.repeat} clean runs -> {args.out}")
+        return 0 if kept else 1
     try:
         device.start_app()
         out, results = testgen.run_cases(device, cases, out_root=args.out, settle_s=settle)
@@ -263,6 +279,15 @@ def main(argv: list[str] | None = None) -> int:
     tr.add_argument("--bugs", help="comma-separated injected bugs (PIXELMIND_BUGS); overrides the profile")
     tr.add_argument("--only", nargs="+", help="case ids to run")
     tr.add_argument("--out", default="runs")
+    rec = tgs.add_parser("record", help="take each case's checks from what a clean build does (run it first)")
+    rec.add_argument("cases")
+    rec.add_argument("--profile", help="the clean build's profile, e.g. profiles/gemmatch3.yaml")
+    rec.add_argument("--port", type=int)
+    rec.add_argument("--bugs", help="comma-separated injected bugs; leave empty for the clean build")
+    rec.add_argument("--only", nargs="+", help="case ids to record")
+    rec.add_argument("--repeat", type=int, default=2, help="clean runs that must agree on a check")
+    rec.add_argument("--out", default="testcases.ref.json", help="the rewritten cases")
+    rec.add_argument("--runs", default="runs", help="where the clean runs' reports go")
     tg.set_defaults(func=cmd_testgen)
 
     args = parser.parse_args(argv)

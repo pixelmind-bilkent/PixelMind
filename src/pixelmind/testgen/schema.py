@@ -23,7 +23,7 @@ def case_errors(case: object) -> list[str]:
     errs = []
     cid = case.get("id")
     where = f"case {cid!r}" if cid else "case"
-    extra = set(case) - {"id", "title", "source", "steps", "expect"}
+    extra = set(case) - {"id", "title", "source", "reference", "steps", "expect"}
     if extra:
         errs.append(f"{where}: unknown fields {sorted(extra)}")
     if not isinstance(cid, str) or not ID_RE.match(cid):

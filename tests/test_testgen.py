@@ -352,3 +352,56 @@ def test_llm_keeps_the_best_round(monkeypatch):
     cases, info = gen.generate_llm(_gm3_like_summary(), n=2, api_key="test")
     assert [c["id"] for c in cases] == ["a"]  # round 1, not the empty last round
     assert any("Play On" in e for e in info["dropped"])
+
+
+def test_checks_are_taken_from_the_clean_build(tmp_path):
+    """Cases with guessed checks (an LLM's numbers) are rewritten from what the clean build does, and the
+    rewritten cases then catch a bug that the guessed ones missed or blamed wrongly."""
+    from pixelmind.testgen import expectations_from
+
+    guessed = [
+        {"id": "buy", "title": "Buying a gem", "source": "Shop.buyGem -> Buy",
+         "steps": [{"action": "tap_label", "arg": "Shop"}, {"action": "tap_label", "arg": "BUY GEM"}],
+         "expect": [{"state": "Wallet.m_Coins", "op": "equals", "value": 80},  # wrong number: coins go down by 30
+                    {"state": "Wallet.Gems", "op": "unchanged"},             # wrong direction
+                    {"state": "Store.Receipts", "op": "increases"},          # the game has no such value
+                    {"text": "Thanks for buying", "op": "visible"}]},        # no such text
+        {"id": "swap", "title": "A swap", "steps": [{"action": "tap_label", "arg": "Play"},
+                                                    {"action": "swipe_board", "arg": "auto"}],
+         "expect": [{"state": "Level.MovesLeft", "op": "equals", "value": 19}, {"text": "Moves:", "op": "visible"}]},
+        {"id": "nowhere", "title": "Not on the clean build either",
+         "steps": [{"action": "tap_label", "arg": "Leaderboard"}], "expect": []},
+    ]
+    bridge = FakeBridge()
+    device = UnityBridgeDevice(port=bridge.port)
+    try:
+        device.start_app()
+        runs = [run_cases(device, guessed, out_root=str(tmp_path), settle_s=0)[1] for _ in range(2)]
+    finally:
+        device.close()
+        bridge.close()
+    assert all(r.status == "fail" for r in runs[0][:2])  # as guessed, both fail on the clean build
+    kept, notes = expectations_from(guessed, runs)
+    by_id = {c["id"]: c for c in kept}
+    assert set(by_id) == {"buy", "swap"} and any("nowhere: dropped" in n for n in notes)
+    # coins end at 70 and 40 in the two runs (they are saved), so not an exact value: the direction is kept
+    assert by_id["buy"]["expect"] == [{"state": "Wallet.m_Coins", "op": "decreases"},
+                                      {"state": "Wallet.Gems", "op": "increases"}]
+    assert by_id["swap"]["expect"] == [{"state": "Level.MovesLeft", "op": "equals", "value": 14},
+                                       {"text": "Moves:", "op": "visible"}]
+    assert by_id["buy"]["reference"] == "clean build" and by_id["buy"]["source"] == "Shop.buyGem -> Buy"
+    assert any("Store.Receipts is not reported" in n for n in notes)
+    assert any("Thanks for buying" in n for n in notes)
+    assert validate_cases(kept)[1] == []
+
+    bridge = FakeBridge(bugs=["free_purchase"])
+    device = UnityBridgeDevice(port=bridge.port)
+    try:
+        device.start_app()
+        results = run_cases(device, kept, out_root=str(tmp_path), settle_s=0)[1]
+    finally:
+        device.close()
+        bridge.close()
+    got = {r.id: r.status for r in results}
+    assert got == {"buy": "fail", "swap": "pass"}
+    assert "Wallet.m_Coins: expected decreases" in results[0].reason
