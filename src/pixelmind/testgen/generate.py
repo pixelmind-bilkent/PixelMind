@@ -147,7 +147,8 @@ def generate_llm(summary: CodeSummary, n: int = 10, model: str = DEFAULT_MODEL,
     if not key:
         raise RuntimeError("OPENROUTER_API_KEY is not set: use --offline or ask Deniz for the key")
     messages = [{"role": "user", "content": build_prompt(summary, n, level_path)}]
-    total, errors, cases = 0.0, [], []
+    total = 0.0
+    best: tuple[list[dict], list[str]] = ([], [])
     for _attempt in range(attempts):
         text, cost = _chat(messages, model, key)
         total += cost
@@ -155,12 +156,15 @@ def generate_llm(summary: CodeSummary, n: int = 10, model: str = DEFAULT_MODEL,
             cases, errors = check_cases(parse_reply(text), summary, level_path)
         except ValueError as e:  # json.JSONDecodeError is a ValueError
             cases, errors = [], [f"reply was not valid JSON: {e}"]
+        # Keep the best round, not the last: a repair round can come back worse (or as broken JSON).
+        if len(cases) > len(best[0]) or not best[0]:
+            best = (cases, errors)
         if len(cases) >= n or not errors:
             break
         messages += [{"role": "assistant", "content": text},
                      {"role": "user", "content": "Some cases were invalid:\n- " + "\n- ".join(errors[:20])
                       + f"\nReply again with the full corrected JSON list of {n} cases only."}]
-    return cases[:n], {"model": model, "cost_usd": round(total, 5), "dropped": errors}
+    return best[0][:n], {"model": model, "cost_usd": round(total, 5), "dropped": best[1]}
 
 
 def _slug(text: str) -> str:

@@ -338,3 +338,17 @@ def test_llm_gets_the_level_path_and_unsafe_cases_are_sent_back(monkeypatch):
     assert [c["id"] for c in cases] == ["music"] and len(sent) == 2
     assert "tap_label 'Level 1' then tap_label 'Play'" in sent[0]["messages"][0]["content"]
     assert "InGamePowerUpPanel" in sent[1]["messages"][-1]["content"]
+
+
+def test_llm_keeps_the_best_round(monkeypatch):
+    good = ('[{"id": "a", "title": "t", "steps": [{"action": "back"}], "expect": []}, '
+            '{"id": "b", "title": "t", "steps": [{"action": "tap_label", "arg": "Play On"}], "expect": []}]')
+    replies = iter([good, "sorry, here is nothing useful", "[]"])
+
+    def fake_post(url, key, body, timeout=0):
+        return {"choices": [{"message": {"content": next(replies)}}], "usage": {"cost": 0.0}}
+
+    monkeypatch.setattr(gen, "post_json", fake_post)
+    cases, info = gen.generate_llm(_gm3_like_summary(), n=2, api_key="test")
+    assert [c["id"] for c in cases] == ["a"]  # round 1, not the empty last round
+    assert any("Play On" in e for e in info["dropped"])
