@@ -1,7 +1,6 @@
 # PixelMind roadmap
 
-Written 2026-12-19 for the team. Read [../CONTRIBUTING.md](../CONTRIBUTING.md) first
-(hard rules, setup, repo map). This file holds the decisions, the current state (what is verified and what is
+Written 2026-12-19 for the team. This file holds the decisions, the current state (what is verified and what is
 not), the demo plan, the contracts between work packages, and each person's tasks with acceptance criteria.
 When you finish a task, update its row here in the same PR.
 
