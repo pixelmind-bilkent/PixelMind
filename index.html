@@ -794,7 +794,7 @@
     gem.style.background = gemFill[0];
     addEventListener("mousemove", e => { x = e.clientX; y = e.clientY; gem.style.opacity = 1; }, { passive: true });
     document.addEventListener("mouseleave", () => { gem.style.opacity = 0; });
-    document.addEventListener("mouseover", e => gem.classList.toggle("hover", !!e.target.closest("a, button, .pin, .card")));
+    document.addEventListener("mouseover", e => gem.classList.toggle("hover", !!e.target.closest("a, button")));
     addEventListener("mousedown", e => {  // a small match pop where you click
       for (let k = 0; k < 8; k++) {
         const s = document.createElement("i"), a = k / 8 * Math.PI * 2, r = 28 + Math.random() * 18;
