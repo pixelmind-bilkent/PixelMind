@@ -51,8 +51,9 @@ them under `known_findings`, so the benchmark counts them apart from false alarm
 | `NullReferenceException` when the coin bar inside the shop panel is pressed | `CoinResourceBar.DoOnClick`, line 46 | The check is `!_isClickAble && coinPanel != null`. A bar without a panel passes it and then uses the panel. Eda saw the same exception in her run (PR 2). |
 | `NullReferenceException` on a Buy button of the shop | `InAppPurchasePanel.BuyBundle`, line 46 | `storeController` is empty, because the store does not start in a desktop build. No purchase is possible there. Eda saw it too. |
 | `NullReferenceException` when the main menu loads after a won level | `ProgressBarPanel.GetRemainingTime`, line 88 | `_eventData` is empty when the timer calls the panel. We did not find out why. |
-| `NullReferenceException` while the event bar on the main menu animates | `ProgressBarPanel`, lines 139 and 164 | Both lines are in async methods that keep running after a scene change has destroyed the panel. |
-| `NullReferenceException` when a TNT and a rocket are merged | `TNTRocketMergeAction.Execute`, line 81 | The line stops an audio source. Seen in one run. We did not find out why it is empty. |
+| `NullReferenceException` while the event bar on the main menu animates | `ProgressBarPanel`, lines 139, 142 and 164 | All three lines are in async methods that keep running after a scene change has destroyed the panel (142: `IncreaseValueAndFillBar` stops its audio source after the loop). |
+| `NullReferenceException` when a TNT and a rocket are merged | `TNTRocketMergeAction.Execute`, line 81 | The line stops an audio source. We did not find out why it is empty. Seen in one run on 19 December, then in 4 of 28 benchmark runs on 20 December, once the agent played levels 2 and 3. |
+| `KeyNotFoundException: '104'` while tiles clear | `ItemDatabaseSO.GetNormalItemParticleEffect`, line 57 | 104 is the Missile special (`MatchType.Missile`). The table of normal-item effects has no entry for it. Four item actions ask this table with an item id (`DownWardItemAction` with the id of whatever item is on the cell). We did not find which one passed the missile. Seen once, on level 3, on 20 December. |
 | Merging two boosters does not use a move | `InputHandler`, the merge branch of the swap | The branch returns before the game sends the move count change. Our invariant "combining two boosters uses one move" fails on the clean game. This may be a design choice of the author. |
 
 ## What is measured so far
@@ -90,3 +91,43 @@ These numbers have limits.
 
 In a separate run from the console with all six bugs on, the rule-based agent found all six in 200 steps
 (19 December 2026, 242 s).
+
+### Again after the level fix (20 December 2026, evening)
+
+The run above had a flaw that we found later. After each crash the agent restarts the game, and the restart
+copied the clean save back, so every run went back to level 1 and never reached level 2 (fixed in PR 60). We
+ran the same command again on the evening of 20 December. Same build, same settings: 150 steps per run, two
+seeds, 28 runs, no model, so no cost.
+
+| | Rule-based agent | Random taps |
+|---|---|---|
+| Bug runs that caught their bug | 12 of 12 (before: 12 of 12) | 8 of 12 (before: 6 of 12) |
+| Bugs caught at least once | 6 of 6 | 4 of 6 |
+| False alarms on the clean build | 0 in 2 runs | 0 in 2 runs (before: 1 in 2) |
+| Other findings on bug runs | 1 | 1 |
+| Highest level reached | level 3 (level 2 or 3 in 12 of 14 runs) | level 1 in every run |
+| Mean time per run | 155 s | 88 s |
+
+| Bug | Rule-based agent, caught and mean first step | Random taps, caught and mean first step |
+|---|---|---|
+| `crash_settings` | 2 of 2, step 8 | 2 of 2, step 12 |
+| `freeze_fortune` | 2 of 2, step 9 | 2 of 2, step 20 |
+| `softlock_level_end` | 2 of 2, step 114 | 0 of 2 |
+| `missing_texture` | 2 of 2, step 27 | 2 of 2, step 15 |
+| `free_coins` | 2 of 2, step 14 | 2 of 2, step 60 |
+| `wrong_moves` | 2 of 2, step 32 | 0 of 2 |
+
+What changed, and what it means:
+
+- The rule-based agent still catches every bug. Its first steps moved, because a run now goes on to the next
+  level instead of starting over: `softlock_level_end` comes later (114 instead of 82), `freeze_fortune`
+  earlier (9 instead of 32). With two seeds per bug these steps vary a lot from run to run.
+- Random taps stay on level 1 in every run, as before. They caught more bugs this time (8 instead of 6), and
+  that difference is within what two seeds can give.
+- The "other finding" of the rule-based agent is a game crash that we had not seen before
+  (`ItemDatabaseSO.GetNormalItemParticleEffect`, in the table above). It came up on level 3, which the agent
+  could not reach before the fix. The "other finding" of random taps is a soft lock report inside a level (the
+  screen showed only the goal and move numbers). We did not check it.
+- Known game exceptions, set aside: `CoinResourceBar.DoOnClick` in 25 of 28 runs, `ProgressBarPanel` in 13,
+  `TNTRocketMergeAction` in 4, the booster merge invariant in 3.
+- The limits listed for the first run still hold.
