@@ -53,6 +53,20 @@ We wrote the bugs ourselves and tuned the agent on the same game, so these are f
 One [OpenRouter](https://openrouter.ai) key serves both layers. Copy `.env.example` to `.env`, fill
 `OPENROUTER_API_KEY`, then set `decision.strategy: hierarchical` in the profile.
 
+## Test cases from the game's code
+
+```bash
+pixelmind testgen generate ~/Developer/GemMatch3 --offline --level-path "Level 1,Play" --out cases.json
+pixelmind testgen run cases.json --profile profiles/gemmatch3.yaml    # pass/fail report and junit.xml
+```
+
+`testgen` reads the game's C# for buttons, handlers and counters, and its scenes and prefabs for the object each
+button field points at (`LevelPanel._startLevelButton` is `Play Button/Button` on screen) and the scene each class
+is in. Each case starts from the clean save. `--offline` uses rules and needs no key. Without `--offline` an
+OpenRouter model writes the cases. Every case it writes is checked, and repaired where the scene files say how.
+On Gem-Match3 (20 December 2026) 12 of 13 offline cases pass on the clean build. Model-written cases still
+expect values the model made up.
+
 ## With a real game
 
 Start an emulator or plug in a device (`adb devices` must list it), then copy
@@ -67,6 +81,7 @@ Start an emulator or plug in a device (`adb devices` must list it), then copy
 | `src/pixelmind/decision/` | Jev fast layer, Qwen-VL slow layer, escalation, baselines | FR-8, FR-9 |
 | `src/pixelmind/explore.py` | screen graph (coverage), test modes | FR-4, FR-11 |
 | `src/pixelmind/oracles/` | crash/ANR, freeze, soft lock, rendering, invariants | FR-12..16 |
+| `src/pixelmind/testgen/` | test cases from C# and scene files, run through the Bridge | WP2 |
 | `src/pixelmind/report.py` | run folder, markdown, JUnit XML, video clips | FR-19..21 |
 | `profiles/` | YAML test profiles | FR-3 |
 | `docs/` | architecture decisions, the injected bugs, iPhone setup | |
