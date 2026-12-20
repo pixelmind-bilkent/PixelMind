@@ -216,3 +216,36 @@ def test_llm_cases_get_the_opener_tapped_first(tmp_path):
     steps = {c["id"]: [s.get("arg") for s in c["steps"]] for c in kept}
     assert steps["start"] == ["Lower Bar/Level Panel Button", 1, "Play Button/Button"]
     assert steps["both"] == ["Lower Bar/Level Panel Button", "Play Button/Button"]  # already there: unchanged
+
+
+def _go(ident, name, father, script=None):
+    """A GameObject, its RectTransform (ident+1) and, with `script`, a MonoBehaviour (ident+2)."""
+    text = (f"--- !u!1 &{ident}\nGameObject:\n  m_Name: {name}\n"
+            f"--- !u!224 &{ident + 1}\nRectTransform:\n  m_GameObject: {{fileID: {ident}}}\n"
+            f"  m_Father: {{fileID: {father}}}\n")
+    if script:
+        text += (f"--- !u!114 &{ident + 2}\nMonoBehaviour:\n  m_GameObject: {{fileID: {ident}}}\n"
+                 f"  m_Script: {{fileID: 11500000, guid: {script}, type: 3}}\n")
+    return text
+
+
+def test_with_nested_panels_the_closest_panels_button_comes_last(tmp_path):
+    """Target sits in Inner, which sits in Outer. A shows Outer, B (inside Outer) shows Inner: press A, B, then
+    Target. Taking the first button whose panel holds Target would give A alone."""
+    menu, button = "aaaa0000000000000000000000000011", "bbbb0000000000000000000000000002"
+    prefab = HEAD + _go(1, "Root", 0, menu) + """  _a: {fileID: 52}
+  _b: {fileID: 62}
+  _target: {fileID: 72}
+  _outer: {fileID: 10}
+  _inner: {fileID: 20}
+""" + _go(50, "A", 2, button) + _go(10, "Outer", 2) + _go(60, "B", 11, button) + _go(20, "Inner", 11) \
+        + _go(70, "Target", 21, button)
+    a = tmp_path / "Assets"
+    a.mkdir()
+    for name, text, guid in [("Menu.cs", "public class Menu {}", menu), ("Button.cs", "public class Button {}", button),
+                             ("Menu.prefab", prefab, "cccc0000000000000000000000000013")]:
+        (a / name).write_text(text)
+        (a / f"{name}.meta").write_text(f"fileFormatVersion: 2\nguid: {guid}\n")
+    routes = Project.load(tmp_path).routes({"Menu._a": ["_outer"], "Menu._b": ["_inner"]},
+                                           {"Menu._a", "Menu._b", "Menu._target"})
+    assert routes == {"Menu._b": ["Menu._a"], "Menu._target": ["Menu._a", "Menu._b"]}
