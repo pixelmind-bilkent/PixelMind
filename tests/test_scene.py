@@ -21,6 +21,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: aaaa0000000000000000000000000001, type: 3}
   _startLevelButton: {fileID: 302}
   _openLevelPanelButton: {fileID: 0}
+  _playHolder: {fileID: 200}
   _sprite: {fileID: 21300000, guid: ffff0000000000000000000000000009, type: 3}
 --- !u!1 &200
 GameObject:
@@ -92,7 +93,11 @@ LEVEL_PANEL_CS = """using UnityEngine.UI;
 public class LevelPanel : MonoBehaviour {
     [SerializeField] private Button _startLevelButton;
     [SerializeField] private Button _openLevelPanelButton;
-    void Start() { _startLevelButton.onClick.AddListener(Begin); }
+    [SerializeField] private GameObject _playHolder;
+    void Start() {
+        _startLevelButton.onClick.AddListener(Begin);
+        _openLevelPanelButton.onClick.AddListener(() => { _playHolder.SetActive(true); });
+    }
 }"""
 
 
@@ -170,3 +175,44 @@ def test_llm_cases_are_repaired_with_what_the_scene_files_say():
     assert steps["opened"] == ["Level 1", "Play Button/Button", 3, "SFX Setting/Button"]  # no second level path
     assert steps["start"] == ["Play Button/Button"]  # on the main menu: no level path
     assert "text" not in steps and any("not a text the player reads" in e for e in errors)
+
+
+def test_a_button_shown_by_another_buttons_click_gets_that_button_first(tmp_path):
+    """Play Button sits inside the object that the opener's click shows (SetActive(true)), so a case presses
+    the opener first. Read from the handler in the C# code and from the objects in the scene files."""
+    summary = scan_project(_project(tmp_path))
+    assert summary.routes == {"LevelPanel._startLevelButton": ["LevelPanel._openLevelPanelButton"]}
+    case = next(c for c in generate_offline(summary, n=5) if c["id"] == "open-start-level")
+    taps = [s["arg"] for s in case["steps"] if s["action"] == "tap_label"]
+    assert taps == ["Lower Bar/Level Panel Button", "Play Button/Button"]
+
+
+def test_what_a_click_shows_is_read_from_lambdas_and_methods():
+    from pixelmind.testgen.extract import scan_source
+
+    code = """public class Menu : MonoBehaviour {
+        [SerializeField] private Button _exitButton, _settingsButton, _closeButton;
+        [SerializeField] private GameObject _quitPanel, _settings, _fade;
+        void OnEnable() {
+            _exitButton.onClick.AddListener(() => { _quitPanel.SetActive(true); _fade.SetActive(false); });
+            _settingsButton.onClick.AddListener(OpenSettings);
+            _closeButton.onClick.AddListener(() => _settings.SetActive(false));
+        }
+        private void OpenSettings() { _settings.gameObject.SetActive(true); gameObject.SetActive(true); }
+    }"""
+    c = scan_source(code)[0]
+    assert c.opens == {"_exitButton": ["_quitPanel"], "_settingsButton": ["_settings"]}  # hiding is not showing
+
+
+def test_llm_cases_get_the_opener_tapped_first(tmp_path):
+    from pixelmind.testgen.generate import check_cases
+
+    summary = scan_project(_project(tmp_path))
+    cases = [{"id": "start", "title": "t", "expect": [], "steps": [{"action": "tap_label", "arg": "Start Level"}]},
+             {"id": "both", "title": "t", "expect": [],
+              "steps": [{"action": "tap_label", "arg": "Lower Bar/Level Panel Button"},
+                        {"action": "tap_label", "arg": "Play Button/Button"}]}]
+    kept, _ = check_cases(cases, summary)
+    steps = {c["id"]: [s.get("arg") for s in c["steps"]] for c in kept}
+    assert steps["start"] == ["Lower Bar/Level Panel Button", 1, "Play Button/Button"]
+    assert steps["both"] == ["Lower Bar/Level Panel Button", "Play Button/Button"]  # already there: unchanged

@@ -43,6 +43,7 @@ _NUM_FIELD = re.compile(
     rf"^\s*(?:\[[^\]]*\]\s*)*(?:(?:public|private|protected|internal|static|readonly)\s+)*{NUMERIC}\s+(\w+)\s*[;=]",
     re.MULTILINE)
 _PROP = re.compile(rf"\bpublic\s+{NUMERIC}\s+(\w+)\s*(?:\{{|=>)")
+_SHOWS = re.compile(r"\b(\w+)(?:\s*\.\s*gameObject)?\s*\.\s*SetActive\s*\(\s*true\s*\)")
 _COMMENT = re.compile(r"//[^\n]*|/\*.*?\*/", re.DOTALL)
 _STRING = re.compile(r'"(?:\\.|[^"\\])*"')
 
@@ -54,6 +55,7 @@ class ClassInfo:
     bases: list[str] = field(default_factory=list)
     buttons: list[str] = field(default_factory=list)  # field names, e.g. "_playButton"
     handlers: dict[str, str] = field(default_factory=dict)  # button field -> handler ("OnPlay" or "lambda")
+    opens: dict[str, list[str]] = field(default_factory=dict)  # button field -> fields its handler shows
     clickable: bool = False  # implements IPointerClickHandler / IPointerDownHandler
     events: list[str] = field(default_factory=list)  # "GameEvents.LevelWon", "OnMoveMade"
     counters: list[str] = field(default_factory=list)  # "LevelManager._moveCount"
@@ -66,6 +68,7 @@ class CodeSummary:
     classes: list[ClassInfo]
     objects: dict[str, str] = field(default_factory=dict)  # "Class.field" -> "Parent/Name" on screen
     scenes: dict[str, list[str]] = field(default_factory=dict)  # class -> scenes it is in
+    routes: dict[str, list[str]] = field(default_factory=dict)  # "Class.field" -> buttons to press before it
 
     @property
     def buttons(self) -> list[dict]:
@@ -77,6 +80,8 @@ class CodeSummary:
                     item["on_screen"] = self.objects[f"{c.name}.{b}"]
                 if c.name in self.scenes:
                     item["scenes"] = self.scenes[c.name]
+                if f"{c.name}.{b}" in self.routes:
+                    item["after"] = self.routes[f"{c.name}.{b}"]
                 out.append(item)
         return out
 
@@ -90,7 +95,7 @@ class CodeSummary:
 
     def to_dict(self) -> dict:
         return {"root": self.root, "files": self.files, "classes": [asdict(c) for c in self.classes],
-                "objects": self.objects, "scenes": self.scenes}
+                "objects": self.objects, "scenes": self.scenes, "routes": self.routes}
 
     def to_prompt(self, max_items: int = 80) -> dict:
         """Compact view for the LLM: only classes that have something testable."""
@@ -130,10 +135,14 @@ def scan_source(code: str, file: str = "<memory>") -> list[ClassInfo]:
         info = ClassInfo(name=name, file=file, bases=bases)
         info.clickable = any(b in ("IPointerClickHandler", "IPointerDownHandler") for b in bases)
         info.buttons = list(dict.fromkeys(_BUTTON_FIELD.findall(body)))
-        for target, lam, handler in _LISTENER.findall(body):
+        for m in _LISTENER.finditer(body):
+            target, lam, handler = m.groups()
             info.handlers.setdefault(target, "lambda" if lam or not handler else handler.rsplit(".", 1)[-1])
             if target not in info.buttons and target != "onClick":
                 info.buttons.append(target)  # a button found through its listener (e.g. GetComponent<Button>)
+            shown = [f for f in _SHOWS.findall(_handler_body(body, m)) if f != "gameObject"]
+            if shown:
+                info.opens.setdefault(target, list(dict.fromkeys(shown)))
         events = [f"{a}.{b}" for a, b in _EVENT_USE.findall(body)] + _EVENT_DECL.findall(body)
         info.events = list(dict.fromkeys(events))
         members = _NUM_FIELD.findall(body) + _PROP.findall(body)
@@ -141,6 +150,27 @@ def scan_source(code: str, file: str = "<memory>") -> list[ClassInfo]:
         if info.buttons or info.clickable or info.events or info.counters:
             out.append(info)
     return out
+
+
+def _braces(code: str, start: int) -> str:
+    """The text from the "{" at `start` to its matching "}"."""
+    depth = 0
+    for i in range(start, len(code)):
+        depth += {"{": 1, "}": -1}.get(code[i], 0)
+        if depth == 0:
+            return code[start:i + 1]
+    return code[start:]
+
+
+def _handler_body(body: str, m: re.Match) -> str:
+    """What a click runs: the lambda's block (or its one expression), or the named method's body."""
+    if m.group(2):  # () => ...
+        rest = body[m.end() - len(m.group(3) or ""):]
+        j = len(rest) - len(rest.lstrip())
+        return _braces(rest, j) if rest[j:j + 1] == "{" else rest.split(";", 1)[0]
+    name = (m.group(3) or "").rsplit(".", 1)[-1]
+    d = re.search(rf"\b{re.escape(name)}\s*\([^)]*\)\s*\{{", body) if name else None
+    return _braces(body, d.end() - 1) if d else ""
 
 
 def csharp_files(root: Path) -> list[Path]:
@@ -162,6 +192,8 @@ def scan_project(root: str | Path) -> CodeSummary:
         summary.objects = project.bindings({f"{b['class']}.{b['field']}" for b in summary.buttons})
         in_scenes = project.scenes_of()
         summary.scenes = {c.name: in_scenes[c.name] for c in classes if c.name in in_scenes}
+        opens = {f"{c.name}.{b}": shown for c in classes for b, shown in c.opens.items()}
+        summary.routes = project.routes(opens, {f"{b['class']}.{b['field']}" for b in summary.buttons})
     except (OSError, ValueError) as e:  # a folder of loose .cs files has no scenes; the names still work
         log.warning("could not read the scenes: %s", e)
     return summary

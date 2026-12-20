@@ -40,6 +40,7 @@ Rules:
 - tap_label arg = a button from the list above: its "on_screen" value when it has one (the object's place on
   screen, read from the scene files, e.g. "Play Button/Button"), else its "label". swipe_board arg = "auto".
   A button whose "scenes" are only the level's scene is on screen only inside a level.
+  A button with "after" is hidden until those buttons ("Class.field") are tapped, in that order: tap them first.
   "on_screen" values are for tap_label only: a "text" check names words the player reads, never an object.
   wait arg = seconds (0.5-3). back has no arg.
 - Every case starts on the home screen. The board exists only inside a level. To open a level, the first steps
@@ -116,13 +117,16 @@ def repair_case(case: dict, summary: CodeSummary, level_path: list[str] | None =
     - a tap on a code label ("Start Level") whose object is known ("Play Button/Button") taps the object: the
       label is a guess from the field name, the object is what the game shows (only labels naming one object);
     - a tap on a button that is only inside a level, with no level opened before it, gets the level path and a
-      wait in front of it."""
+      wait in front of it;
+    - a tap on a button that another button's click shows ("after" in the summary) gets the taps on those
+      buttons in front of it, when the case does not make them already."""
     by_label: dict[str, set[str]] = {}
     by_object: dict[str, dict] = {}
     for b in summary.buttons:
         if b.get("on_screen"):
             by_label.setdefault(b["label"].lower(), set()).add(b["on_screen"])
             by_object.setdefault(b["on_screen"].lower(), b)
+    by_key = {f"{b['class']}.{b['field']}": b.get("on_screen") or b["label"] for b in summary.buttons}
     levels = level_scenes(summary)
     path = level_path or ["Play"]
     steps, taps = [], []
@@ -139,6 +143,11 @@ def repair_case(case: dict, summary: CodeSummary, level_path: list[str] | None =
                     steps.append({"action": "tap_label", "arg": next(iter(objs)) if len(objs) == 1 else p})
                     taps.append(p.lower())
                 steps.append({"action": "wait", "arg": 3})
+            way = [by_key[k] for k in (b or {}).get("after", []) if k in by_key]
+            for w in way if len(way) == len((b or {}).get("after", [])) else []:
+                if w.lower() not in taps:
+                    steps += [{"action": "tap_label", "arg": w}, {"action": "wait", "arg": 1}]
+                    taps.append(w.lower())
             taps += [asked, str(s["arg"]).lower()]
         steps.append(s)
     case["steps"] = steps
@@ -246,6 +255,7 @@ def generate_offline(summary: CodeSummary, n: int = 10, level_path: list[str] | 
                                 {"action": "wait", "arg": 2}],
                       "expect": [{"state": c, "op": "decreases"}]})
     levels = level_scenes(summary)
+    by_key = {f"{b['class']}.{b['field']}": b.get("on_screen") or b["label"] for b in summary.buttons}
     seen = set()
     for b in summary.buttons:
         if len(cases) >= n:
@@ -260,6 +270,12 @@ def generate_offline(summary: CodeSummary, n: int = 10, level_path: list[str] | 
         seen.add(key)
         # The level needs a few seconds before its buttons take a tap (the board slides in first).
         before = [*to_level, {"action": "wait", "arg": 4}] if in_level(b, levels) else []
+        # Buttons whose click shows this one (the code's SetActive(true)), read from the handlers.
+        way = [by_key[k] for k in b.get("after", []) if k in by_key]
+        if len(way) < len(b.get("after", [])) or any(UNSAFE_LABEL.search(w) for w in way):
+            way = []  # a step we cannot tap, or one that spends: leave it to the runner's own search
+        for w in way:
+            before += [{"action": "tap_label", "arg": w}, {"action": "wait", "arg": 1}]
         cases.append({"id": f"open-{_slug(label)}", "title": f"Pressing '{label}' does not crash the game",
                       "source": f"{b['class']}.{b['field']} -> {b['handler'] or '?'}",
                       "steps": [*before, {"action": "tap_label", "arg": where or label}, {"action": "wait", "arg": 1},
