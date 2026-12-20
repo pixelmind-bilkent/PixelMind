@@ -34,7 +34,7 @@ screenshot → perception → oracles (bugs)
 | Game | `game/` | `generic` (menus, `prefer` buttons), `match3` (board solver) | `@register("name")` class, or a `pixelmind.games` entry point in another package |
 | Guard | `guards.py` | `OtherApps`, `TopStrip`, `LevelOnlyMoves`, `NoEffect`, `StopOn` (+ real-money list in perception) | subclass `Guard`, add in `make_guards` |
 | Decider | `decision/` | solver, Jev, Qwen-VL, hierarchical, random | subclass `Decider` |
-| Device | `device/` | Android, iOS (WebDriverAgent), fake | subclass `Device` |
+| Device | `device/` | Android, iOS (WebDriverAgent), Unity Bridge | subclass `Device` |
 | Knowledge | `knowledge/` | Helpshift help center (cached), local Markdown files | class with `load() -> list[Doc]` |
 | Oracle | `oracles/` | crash, freeze, soft lock, visual, VLM | subclass `Oracle` |
 

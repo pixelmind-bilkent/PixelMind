@@ -26,7 +26,7 @@ async function loadOptions() {
     o.dataset.strategy = p.strategy;
     sel.add(o);
   }
-  const demo = options.profiles.find((p) => p.file === "demo.yaml");
+  const demo = options.profiles.find((p) => p.file === "gemmatch3-bugs.yaml");
   if (demo) sel.value = demo.file;
   if (!options.has_key) $("strategy").value = "heuristic";
   showHint();
@@ -41,7 +41,7 @@ function showHint() {
   } else {
     hint = options.devices.length
       ? `Android connected: ${options.devices.map((d) => d.model || d.serial).join(", ")}`
-      : "No Android device connected. The built-in sample game runs without one.";
+      : "No Android device connected. The Unity test game runs without one.";
   }
   $("device-hint").textContent = hint + (options.has_key ? "" : " No OpenRouter key: models are off.");
 }

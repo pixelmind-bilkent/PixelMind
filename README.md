@@ -25,27 +25,31 @@ device ──frame──> perception (OCR + regions) ──ScreenState JSON─�
 
 See [docs/roadmap.md](docs/roadmap.md) for the plan and the current verified results.
 
-## Quick start (no emulator, no API key)
+## Quick start (no phone, no API key)
 
 ```bash
 uv venv -p 3.11 && source .venv/bin/activate
 uv pip install -e ".[dev]"
-pytest                                    # unit + end-to-end tests (~30 s)
+pytest -q                                 # unit and end-to-end tests, no device and no key needed
+./scripts/setup_gemmatch3.sh              # clones, patches and builds the Unity test game outside this repo (needs Unity 6)
 pixelmind ui                     # web console: start a test, watch it play live, past tests
                                  # real games: profiles/royalmatch.yaml (Android), royalmatch-ios.yaml (iPhone, docs/ios-setup.md)
-pixelmind demo                            # presentation demo: 5 injected bugs, opens report.html
-pixelmind run profiles/fakegame.yaml      # agent vs. the built-in fake game
-pixelmind bench-fake                      # bug recall: heuristic agent vs. random (Monkey-like)
+pixelmind demo                            # Gem-Match3 with six injected bugs, opens report.html
+pixelmind bench-unity profiles/gemmatch3-bugs.yaml   # bug recall: our agent against random taps
 ```
 
 Each run writes `runs/<profile>-<time>/` with `report.html` (visual), `report.md`, `junit.xml`, `actions.jsonl`,
 `summary.json` and a GIF clip + screenshot per finding.
 
-Current fake-game result (100 steps per bug): heuristic agent catches **5/5** bugs, random
-(Monkey-like) **1/5**, both with 0 false alarms on the clean build.
+Result on Gem-Match3 with one injected bug per run (19 to 20 December 2026, 150 steps per run, two runs per
+bug, no model). Our agent caught the bug in **12 of 12** runs and random taps caught it in **6 of 12**. On the
+clean build our agent gave 0 false alarms in 2 runs and random taps gave 1.
 
-With models (`pixelmind demo` + OpenRouter key, 13 Dec 2026): 5/5 bugs in 160 steps, ~2 min,
-**$0.013–0.017 per run**, 16–27% of steps escalated to Qwen-VL (mostly inside the soft-locked screen).
+With both models (one run of 80 steps on 20 December 2026) the agent found 6 of 6 injected bugs in 125 s for
+about **US$0.002**, and 4% of the steps went to Qwen-VL.
+
+We wrote the bugs ourselves and tuned the agent on the same game, so these are first numbers. The built-in
+fake game of our first prototype is not on `main`. It stays on the `feat/agent-skeleton` branch with its tests.
 
 ## With models (Jev + Qwen-VL)
 
@@ -61,7 +65,7 @@ Start an emulator or plug in a device (`adb devices` must list it), then copy
 
 | Path | What | Spec |
 |---|---|---|
-| `src/pixelmind/device/` | `Device` interface, adb controller, fake game | 1.2, FR-2 |
+| `src/pixelmind/device/` | `Device` interface, adb, WebDriverAgent, Unity Bridge | 1.2, FR-2 |
 | `src/pixelmind/perception/` | OCR (RapidOCR / PP-OCR), region detector, screen signature | FR-7 |
 | `src/pixelmind/decision/` | Jev fast layer, Qwen-VL slow layer, escalation, baselines | FR-8, FR-9 |
 | `src/pixelmind/explore.py` | screen graph (coverage), test modes | FR-4, FR-11 |

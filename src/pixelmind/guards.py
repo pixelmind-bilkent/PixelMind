@@ -3,7 +3,7 @@
 Every guard sees the candidate actions and returns the ones it allows. Guards only ever take actions away,
 so adding one can make the agent more careful, never less. Which guards run comes from the profile and the
 device type (real phones get all the spending and privacy guards; games running on this computer, the
-fake game and Unity test builds, have no real store, and buying with in-game coins is what QA tests there).
+Unity test builds, have no real store, and buying with in-game coins is what QA tests there).
 """
 
 from __future__ import annotations
@@ -218,7 +218,7 @@ class Chain:
 
 
 def make_guards(profile: Profile) -> Chain:
-    real = profile.on_phone  # a game on this computer (fake, Unity test build) has no real store
+    real = profile.on_phone  # a game on this computer (a Unity test build) has no real store
     guards: list[Guard] = [OtherApps()]
     if real:
         guards += [TopStrip(known=profile.prefer), PriceNextToIt()]

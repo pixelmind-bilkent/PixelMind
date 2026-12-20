@@ -180,7 +180,7 @@ def options():
             p = Profile.load(f)
         except Exception:  # noqa: BLE001, S112 - a broken profile should not break the page
             continue
-        target = p.title or ("Built-in sample game" if p.device.type == "fake" else (p.device.package or "Android app"))
+        target = p.title or p.device.package or "Android app"
         profiles.append({"file": f.name, "name": p.name, "target": target, "device": p.device.type,
                          "steps": p.budget.max_steps, "strategy": p.decision.strategy, "bugs": p.device.bugs,
                          "problem": _unity_problem(p)})

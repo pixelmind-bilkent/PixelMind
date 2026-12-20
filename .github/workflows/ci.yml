@@ -13,8 +13,6 @@ jobs:
       - run: uv venv -p 3.11 && uv pip install -e ".[dev]"
       - run: uv run ruff check src tests
       - run: uv run pytest -q
-      - name: Fake-game smoke run
-        run: uv run pixelmind run profiles/fakegame.yaml || true   # exits 1 because the profile injects bugs
       - uses: actions/upload-artifact@v4
         with:
           name: pixelmind-runs

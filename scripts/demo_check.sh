@@ -27,7 +27,7 @@ if free 8765; then ok "port 8765 (console) is free"; else echo "note port 8765 i
 # The key is only tested for being there. It is not printed.
 if grep -qs '^OPENROUTER_API_KEY=..' .env; then ok "model key is in .env"
 else echo "note no model key in .env: the run uses --strategy heuristic (no model, no cost)"; fi
-for p in profiles/gemmatch3.yaml profiles/gemmatch3-bugs.yaml profiles/demo.yaml; do
+for p in profiles/gemmatch3.yaml profiles/gemmatch3-bugs.yaml; do
   [ -f "$p" ] || fix "profile missing: $p"
 done
 [ "$bad" -eq 0 ] && echo "ready" || echo "$bad thing(s) to fix"

@@ -272,7 +272,7 @@ def test_real_money_buttons_are_never_candidates():
     labels = {a.label for a in candidate_actions(s, MODES["exploratory"], REAL_MONEY).values()}
     assert {"PLAY", "Coins: 120", "Watch ad"} <= labels
     assert not labels & {"₺129,99", "Buy now", "region@100,100"}
-    assert "Buy now" in {a.label for a in candidate_actions(s, MODES["exploratory"]).values()}  # fake game: off
+    assert "Buy now" in {a.label for a in candidate_actions(s, MODES["exploratory"]).values()}  # a game on this computer: off
 
 
 def test_rendering_reports_solid_magenta_blocks_only():

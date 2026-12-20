@@ -39,7 +39,7 @@ class Device(ABC):
         """Log lines written since the previous call (logcat on Android)."""
 
     def now(self) -> float:
-        """Clock used by time-based oracles. The fake device overrides it with a virtual clock."""
+        """Clock used by time-based oracles. A device with its own clock can override it."""
         return time.monotonic()
 
     def stalled_seconds(self) -> float | None:

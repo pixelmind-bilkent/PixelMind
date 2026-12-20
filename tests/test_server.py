@@ -7,25 +7,6 @@ from fastapi.testclient import TestClient
 from pixelmind import server
 
 
-def test_console_runs_a_test_end_to_end(monkeypatch, tmp_path):
-    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
-    c = TestClient(server.app)
-    profiles = {p["file"] for p in c.get("/api/options").json()["profiles"]}
-    assert "fakegame.yaml" in profiles
-
-    r = c.post("/api/runs", json={"profile": "fakegame.yaml", "strategy": "hierarchical"})
-    assert r.json()["strategy"] == "heuristic"  # no key: models are switched off, not failed
-    assert c.post("/api/runs", json={"profile": "fakegame.yaml"}).status_code == 409
-
-    deadline = time.time() + 120
-    while c.get("/api/live").json()["running"] and time.time() < deadline:
-        time.sleep(0.2)
-    live = c.get("/api/live").json()
-    assert live["error"] is None and live["frame_id"] > 0
-    assert c.get("/api/live/frame.jpg").headers["content-type"] == "image/jpeg"
-    assert any(run["id"] == live["run"] for run in c.get("/api/runs").json())
-
-
 def _unity_profile(folder, port, steps=40):
     (folder / "bridge.yaml").write_text(
         f"name: bridge\ngame: unity_match3\nmodes: [exploratory]\n"
@@ -85,6 +66,7 @@ def test_console_runs_a_bridge_game_and_says_when_it_cannot(monkeypatch, tmp_pat
     sys.path.insert(0, str(Path(__file__).parent))
     from fake_bridge import FakeBridge
 
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
     monkeypatch.setattr(server, "PROFILES", tmp_path)
     monkeypatch.setattr(server, "live", server.Live())
     c = TestClient(server.app)
@@ -98,7 +80,10 @@ def test_console_runs_a_bridge_game_and_says_when_it_cannot(monkeypatch, tmp_pat
     bridge = FakeBridge()
     try:
         _unity_profile(tmp_path, bridge.port)
-        assert c.post("/api/runs", json={"profile": "bridge.yaml"}).status_code == 200
+        r = c.post("/api/runs", json={"profile": "bridge.yaml", "strategy": "hierarchical"})
+        assert r.status_code == 200
+        assert r.json()["strategy"] == "heuristic"  # no key: models are switched off, not failed
+        assert c.post("/api/runs", json={"profile": "bridge.yaml"}).status_code == 409  # one run at a time
         deadline = time.time() + 60
         while c.get("/api/live").json()["running"] and time.time() < deadline:
             time.sleep(0.1)
@@ -106,5 +91,8 @@ def test_console_runs_a_bridge_game_and_says_when_it_cannot(monkeypatch, tmp_pat
         assert live["error"] is None and not live["running"]
         assert live["event"]["bridge"]["elements"], live["event"]
         assert sum(live["event"]["layers"].values()) >= 30
+        assert live["frame_id"] > 0
+        assert c.get("/api/live/frame.jpg").headers["content-type"] == "image/jpeg"
+        assert any(run["id"] == live["run"] for run in c.get("/api/runs").json())
     finally:
         bridge.close()

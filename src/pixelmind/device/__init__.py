@@ -3,10 +3,6 @@ from .base import Device
 
 
 def make_device(cfg: DeviceConfig, seed: int = 0) -> Device:
-    if cfg.type == "fake":
-        from .fake import FakeGameDevice
-
-        return FakeGameDevice(bugs=cfg.bugs, seed=seed)
     if cfg.type == "unity":
         from .unity import UnityBridgeDevice
 

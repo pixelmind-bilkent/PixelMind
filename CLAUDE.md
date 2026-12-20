@@ -24,7 +24,7 @@ and your owner's tasks) before changing anything. Ask your human which work pack
 7. **Git:** never commit to `main` directly. Branch per task (`wpN/<short-name>`), open a PR, one reviewer from
    another WP. Run `ruff check src tests` and `pytest -q` before every push; CI runs both.
 8. **Honesty in reports and slides.** Say what was measured, on what, and when. On Royal Kingdom no oracle has
-   fired yet; oracles were validated on the fake game with injected bugs. Do not overclaim.
+   fired yet; oracles were validated on Gem-Match3 and on our first fake game, both with injected bugs. Do not overclaim.
 
 ## Setup
 
@@ -35,9 +35,9 @@ cp .env.example .env            # ask Deniz for the OpenRouter key (never commit
 pytest -q                       # ~70 tests, ~80 s, no device and no key needed
 ruff check src tests
 pixelmind ui                    # web console on http://127.0.0.1:8765
-pixelmind demo                  # fake game with 5 injected bugs, opens report.html
+pixelmind demo                  # Gem-Match3 with six injected bugs, opens report.html (needs the built game)
 pixelmind run profiles/<name>.yaml
-pixelmind bench-fake            # recall / false alarms: heuristic agent vs random
+pixelmind bench-unity profiles/gemmatch3-bugs.yaml   # recall / false alarms: heuristic agent vs random
 ```
 
 Unity side: Unity 6 (6000.0.x). `./scripts/setup_gemmatch3.sh` clones, patches and builds the test game outside
@@ -48,7 +48,7 @@ the repo, then `pixelmind run profiles/gemmatch3.yaml --strategy heuristic --ste
 
 ```
                          ┌──────────── device (one of) ────────────┐
-                         │ fake  │ ios (WDA) │ android (adb) │ unity │  ← unity = PixelMind Bridge inside the game
+                         │ ios (WDA)     │ android (adb)     │ unity │  ← unity = PixelMind Bridge inside the game
                          └───────────────┬─────────────────────────┘
           screenshot + (unity: ui/state/board JSON)
                                          ▼
@@ -73,7 +73,7 @@ The loop is `agent.py`. Everything else is a plugin chosen by the YAML profile (
 | `src/pixelmind/agent.py` | the loop: observe → oracles → game.look → guards → game.play / decider → act; budgets; writes the run even if the device drops |
 | `src/pixelmind/types.py` | `Element`, `ScreenState`, `Action`, `Decision`, `Finding` — the contracts between components |
 | `src/pixelmind/config.py` | `Profile` (pydantic) and sub-configs; `REAL_MONEY` patterns; `Profile.on_phone` |
-| `src/pixelmind/device/` | `base.py` interface; `fake.py` (in-process fake game, 5 bugs); `ios.py` (WebDriverAgent); `android.py` (adb); `unity.py` (PixelMind Bridge over TCP) |
+| `src/pixelmind/device/` | `base.py` interface; `ios.py` (WebDriverAgent); `android.py` (adb); `unity.py` (PixelMind Bridge over TCP) |
 | `src/pixelmind/perception/` | `state.py` (OCR pipeline, signature, frame change); `ocr.py` (RapidOCR/PP-OCR); `match3.py` + `match3_sim.py` (board reading from pixels, solver with lookahead); `arrow.py` (tutorial arrows); `bridge.py` (Bridge perception) |
 | `src/pixelmind/game/` | plugins: `generic` (menus), `match3` (pixel board), `unity_match3` (board from the Bridge) |
 | `src/pixelmind/decision/` | `jev.py` (TypeSafe Jev via OpenRouter), `vlm.py` (Qwen3-VL), `heuristic.py`, hierarchical escalation in `__init__.py` |
@@ -86,7 +86,7 @@ The loop is `agent.py`. Everything else is a plugin chosen by the YAML profile (
 | `unity/PixelMindBridge/` | **our Unity package (C#)**: TCP server inside the game; `IPixelMindBoard` / `IPixelMindSwipe` adapter interfaces; macOS build menu |
 | `unity/games/gemmatch3/` | our code for the test game: board adapter, `patch_game.py` (local patches; the game itself is never in the repo) |
 | `tests/` | unit + e2e; `fake_bridge.py` speaks the Bridge protocol so the Unity path is tested without Unity |
-| `profiles/` | `demo.yaml` (fake game, 5 bugs), `gemmatch3.yaml` (Unity test game via the Bridge), `royalkingdom-ios.yaml` (iPhone), others |
+| `profiles/` | `gemmatch3.yaml` (Unity test game via the Bridge), `gemmatch3-bugs.yaml` (the same with six injected bugs), `royalkingdom-ios.yaml` (iPhone), others |
 | `scripts/` | `setup_gemmatch3.sh` (test game), `ios_wda.sh` (WebDriverAgent on the iPhone, `PIXELMIND_TEAM_ID=<apple team id>`) |
 | `docs/` | `roadmap.md` (read it), `architecture.md`, `ios-setup.md` (reports with student ids and game screenshots stay local, git-ignored) |
 
@@ -97,7 +97,7 @@ The loop is `agent.py`. Everything else is a plugin chosen by the YAML profile (
 - Components talk only through `types.py`. Changing `ScreenState`, `Action`, `Device`, `Oracle` or the Bridge
   protocol needs a PR reviewed by every WP that depends on it (see roadmap §Contracts).
 - New game → a plugin with `@register("name")`; never special-case a game inside `agent.py`.
-- Every bug fix or feature comes with a test. Device-free tests use the fake game or `tests/fake_bridge.py`.
+- Every bug fix or feature comes with a test. Device-free tests use `tests/fake_bridge.py`. The fake game of the first prototype stays on `feat/agent-skeleton`.
 - Comments explain *why*. User-facing text (console, reports) is plain English, sentence case.
 - Run folders go to `runs/` (git-ignored). Never commit runs, `.cache/`, screenshots of other players' names.
 

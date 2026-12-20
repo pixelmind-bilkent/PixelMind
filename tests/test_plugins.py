@@ -135,8 +135,8 @@ def test_stops_when_it_can_only_wait():
 
 def test_real_phones_get_the_privacy_guards():
     real = [type(g).__name__ for g in make_guards(profile(device={"type": "ios"})).guards]
-    fake = [type(g).__name__ for g in make_guards(profile(device={"type": "fake"})).guards]
-    assert "TopStrip" in real and "TopStrip" not in fake
+    local = [type(g).__name__ for g in make_guards(profile(device={"type": "unity"})).guards]
+    assert "TopStrip" in real and "TopStrip" not in local
     assert Chain([LevelOnlyMoves()]).allow({}, GameView(in_level=True), state(), FRAME) == {"wait": Action("wait")}
 
 

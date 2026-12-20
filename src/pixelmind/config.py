@@ -10,12 +10,12 @@ from pydantic import BaseModel, Field
 
 
 class DeviceConfig(BaseModel):
-    type: Literal["android", "ios", "fake", "unity"] = "android"
+    type: Literal["android", "ios", "unity"] = "android"
     serial: str | None = None  # adb serial; None = the only connected device
     apk: str | None = None  # installed before the run if given
     package: str | None = None  # Android applicationId or iOS bundle id, e.g. com.studio.game
     wda_url: str = "http://127.0.0.1:8100"  # iOS only: WebDriverAgent, forwarded over USB by iproxy
-    bugs: list[str] = Field(default_factory=list)  # fake and unity devices: which injected bugs to turn on
+    bugs: list[str] = Field(default_factory=list)  # unity only: which injected bugs to turn on
     bridge_port: int = 8790  # unity only: the PixelMind Bridge port inside the game
     app: str | None = None  # unity only: desktop build to start (.app / .exe); empty = the game runs in the Editor
     # unity only: save folders to put back before the game starts, as {clean copy: folder the game writes}. A game

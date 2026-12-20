@@ -57,7 +57,7 @@ the first findings, and show the rest from the report of the rehearsal run.
 |---|---|
 | The game window does not open | Run `./scripts/demo_check.sh`. Most of the time an old game still holds port 8790. |
 | The console does not load | Run the agent from the terminal with the `pixelmind run` line above. |
-| The game build is broken | Show `pixelmind demo`. It is the sample game with five bugs and needs no Unity. |
+| The game build is broken | Show the backup video. After the demo, build the game again with `./scripts/setup_gemmatch3.sh`. |
 | The computer fails | Switch to the second computer. |
 | Nothing runs | Show the backup video and the report of the rehearsal run. |
 | The model key or the network fails | Stay on "Rule-based, no models". The live part does not need the network. |
