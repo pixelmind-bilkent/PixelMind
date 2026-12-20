@@ -165,7 +165,8 @@
   .about p:first-child { color: var(--fg); font-size: 1.22rem; line-height: 1.55; }
   .compare { display: grid; gap: 14px; }
   .cmp { padding: 20px 22px; display: grid; grid-template-columns: 44px 1fr; gap: 16px; align-items: start; }
-  .cmp .ic { width: 44px; height: 44px; border-radius: 12px; display: grid; place-items: center; font-size: 1.3rem; }
+  .cmp .ic { width: 44px; height: 44px; border-radius: 12px; display: grid; place-items: center; color: var(--muted); }
+  .cmp .ic svg { width: 22px; height: 22px; }
   .cmp h3 { margin: 0 0 4px; font-size: 1.02rem; letter-spacing: -.01em; }
   .cmp p { margin: 0; color: var(--muted); font-size: .95rem; }
   .cmp.bad .ic { background: color-mix(in srgb, var(--muted) 14%, transparent); }
@@ -200,11 +201,22 @@
   .bugs { display: grid; grid-template-columns: repeat(5, 1fr); gap: 14px; }
   @media (max-width: 980px) { .bugs { grid-template-columns: repeat(3, 1fr); } }
   @media (max-width: 600px) { .bugs { grid-template-columns: 1fr 1fr; } }
-  .bug { padding: 22px 20px; }
-  .bug .em { font-size: 1.6rem; line-height: 1; display: block; margin-bottom: 14px; }
+  .bug { --c: var(--violet); padding: 22px 20px 20px; position: relative; overflow: hidden; display: flex; flex-direction: column;
+         transition: transform .2s, border-color .2s; }
+  .bug::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 3px;
+                 background: linear-gradient(90deg, var(--c), transparent); }
+  .bug:hover { transform: translateY(-3px); border-color: color-mix(in srgb, var(--c) 45%, var(--line)); }
+  .bug.o1 { --c: #ff5c8a; } .bug.o2 { --c: #22d3ee; } .bug.o3 { --c: #ffb547; } .bug.o4 { --c: #7c5cff; } .bug.o5 { --c: #34d399; }
+  .bug .em { width: 42px; height: 42px; border-radius: 12px; display: grid; place-items: center; margin-bottom: 16px;
+             color: var(--c); background: color-mix(in srgb, var(--c) 14%, transparent); }
+  .bug .em svg { width: 22px; height: 22px; }
+  .bug .hit { margin-top: auto; padding-top: 14px; font: 600 .72rem var(--mono); color: var(--muted); letter-spacing: .02em; }
+  .bug .hit::before { content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--c);
+                      margin-right: 7px; vertical-align: 1px; }
   .bug h3 { margin: 0 0 6px; font-size: 1.02rem; }
   .bug p { margin: 0; color: var(--muted); font-size: .9rem; line-height: 1.5; }
   .rules { margin-top: 26px; display: flex; flex-wrap: wrap; gap: 10px; }
+  .pill svg { width: 16px; height: 16px; flex: none; color: var(--violet); }
   .pill { display: inline-flex; align-items: center; gap: 8px; padding: 8px 14px; border-radius: 999px; font-size: .88rem;
           border: 1px solid var(--line); background: var(--card); color: var(--muted); }
   .pill b { color: var(--fg); font-weight: 600; }
@@ -348,9 +360,9 @@
       rendering glitches with steps to reproduce, and will be benchmarked on bug-detection rate and cost per test hour
       against existing approaches.</p>
       <div class="compare">
-        <div class="card cmp bad"><div class="ic">🎲</div><div><h3>Random tappers</h3><p>Cheap, but blind: they do not know what a level is and stall on the first menu.</p></div></div>
-        <div class="card cmp bad"><div class="ic">💸</div><div><h3>Model on every frame</h3><p>Understands the game, but pays for a large model call at every step.</p></div></div>
-        <div class="card cmp good"><div class="ic">⚡</div><div><h3>PixelMind</h3><p>Cheap rules and a small model first; the large vision model only when the agent is unsure or stuck.</p></div></div>
+        <div class="card cmp bad"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="3.5"/><circle cx="9" cy="9" r=".9" fill="currentColor"/><circle cx="15" cy="15" r=".9" fill="currentColor"/><circle cx="15" cy="9" r=".9" fill="currentColor"/><circle cx="9" cy="15" r=".9" fill="currentColor"/></svg></div><div><h3>Random tappers</h3><p>Cheap, but blind: they do not know what a level is and stall on the first menu.</p></div></div>
+        <div class="card cmp bad"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="9" cy="7" rx="5" ry="2.5"/><path d="M4 7v4c0 1.4 2.2 2.5 5 2.5s5-1.1 5-2.5V7"/><path d="M10 15.4c.9.4 2 .6 3 .6 2.8 0 5-1.1 5-2.5v-4c0-1.4-2.2-2.5-5-2.5"/><path d="M10 15.5V19c.9.4 2 .5 3 .5 2.8 0 5-1.1 5-2.5v-3.5"/></svg></div><div><h3>Model on every frame</h3><p>Understands the game, but pays for a large model call at every step.</p></div></div>
+        <div class="card cmp good"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg></div><div><h3>PixelMind</h3><p>Cheap rules and a small model first; the large vision model only when the agent is unsure or stuck.</p></div></div>
       </div>
     </div>
   </div>
@@ -399,18 +411,18 @@
   <div class="wrap">
     <p class="kicker reveal">What it catches</p>
     <h2 class="reveal">Five oracles, one rule: never spend.</h2>
-    <p class="sub reveal">Each oracle was checked against a bug we injected into our test game on purpose.</p>
+    <p class="sub reveal">Each oracle was checked against a bug we injected into our test game on purpose. The tag says where it fired in the Gem-Match3 run of 20 Dec 2026.</p>
     <div class="bugs">
-      <div class="card bug reveal"><span class="em">💥</span><h3>Crash</h3><p>Unhandled exceptions, with the stack frame that threw.</p></div>
-      <div class="card bug reveal"><span class="em">🧊</span><h3>Freeze</h3><p>The game's main thread stops answering.</p></div>
-      <div class="card bug reveal"><span class="em">🔒</span><h3>Soft lock</h3><p>A screen with no way out, however many taps.</p></div>
-      <div class="card bug reveal"><span class="em">🎨</span><h3>Rendering</h3><p>Missing textures and other visual glitches.</p></div>
-      <div class="card bug reveal"><span class="em">⚖️</span><h3>Invariants</h3><p>Game rules: a swap uses a move, a booster is not free.</p></div>
+      <div class="card bug o1 reveal"><span class="em"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 2.5 20h19z"/><path d="M12 10v4.5"/><circle cx="12" cy="17.2" r=".6" fill="currentColor"/></svg></span><h3>Crash</h3><p>Unhandled exceptions, with the stack frame that threw.</p><span class="hit">step 4 · Settings</span></div>
+      <div class="card bug o2 reveal"><span class="em"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v20M4.5 6.5l15 11M19.5 6.5l-15 11"/><path d="m9.5 3.5 2.5 2 2.5-2M9.5 20.5l2.5-2 2.5 2"/></svg></span><h3>Freeze</h3><p>The game's main thread stops answering.</p><span class="hit">step 9 · Spin, 12 s</span></div>
+      <div class="card bug o3 reveal"><span class="em"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="10.5" width="14" height="10" rx="2.5"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/><path d="M12 14.5v2.5"/></svg></span><h3>Soft lock</h3><p>A screen with no way out, however many taps.</p><span class="hit">step 90 · level end</span></div>
+      <div class="card bug o4 reveal"><span class="em"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M3 15.5 8 11l4 4 3-3 6 5"/><rect x="14" y="7" width="4" height="4" rx=".8" fill="currentColor" stroke="none"/></svg></span><h3>Rendering</h3><p>Missing textures and other visual glitches.</p><span class="hit">step 23 · magenta</span></div>
+      <div class="card bug o5 reveal"><span class="em"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v16M7 20h10M5 7h14"/><path d="M5 7 2.5 13a3 3 0 0 0 5 0z M19 7l-2.5 6a3 3 0 0 0 5 0z"/></svg></span><h3>Invariants</h3><p>Game rules: a swap uses a move, a booster is not free.</p><span class="hit">step 12 · booster</span></div>
     </div>
     <div class="rules reveal">
-      <span class="pill">🛡️ <b>Guards</b> remove purchases, ads and boosters before any tap</span>
-      <span class="pill">📱 Only the game's own app is ever touched</span>
-      <span class="pill">🚫 No reverse engineering of commercial games</span>
+      <span class="pill"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 4.5 6v5.5c0 4.6 3.2 8.4 7.5 9.5 4.3-1.1 7.5-4.9 7.5-9.5V6z"/><path d="m9 12 2.2 2.2L15.5 10"/></svg><span><b>Guards</b> remove purchases, ads and boosters before any tap</span></span>
+      <span class="pill"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="6.5" y="2.5" width="11" height="19" rx="2.5"/><path d="M10.5 18.5h3"/></svg><span>Only the game's own app is ever touched</span></span>
+      <span class="pill"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="m5.6 5.6 12.8 12.8"/></svg><span>No reverse engineering of commercial games</span></span>
     </div>
   </div>
 </section>
