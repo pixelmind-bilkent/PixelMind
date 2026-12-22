@@ -5,101 +5,127 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>PixelMind</title>
 <meta name="color-scheme" content="dark">
-<link rel="stylesheet" href="/static/style.css?v=9">
+<link rel="stylesheet" href="/static/style.css?v=13">
 </head>
-<body>
+<body data-stage="setup" data-layout="film">
 <header class="bar">
-  <h1 class="brand"><span class="logo" aria-hidden="true"><i></i><i></i><i></i><i></i></span>PixelMind
-    <span class="tag-console">console</span></h1>
+  <h1 class="brand"><span class="logo" aria-hidden="true"><i></i><i></i><i></i><i></i></span>PixelMind</h1>
   <nav class="views" aria-label="Views">
     <button class="view on" data-view="live">Test bench</button>
     <button class="view" data-view="history">Past tests</button>
   </nav>
-  <form class="controls" id="start-form">
-    <label>Game <select id="profile"></select></label>
-    <label>Decisions <select id="strategy">
-      <option value="hierarchical">Jev, Qwen-VL when unsure</option>
-      <option value="fast_only">Jev only</option>
-      <option value="vlm_every_step">Qwen-VL every step</option>
-      <option value="heuristic">Rule-based, no models</option>
-      <option value="random">Random taps (Monkey)</option>
-    </select></label>
-    <button type="submit" id="start" class="primary"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2.5v11l9-5.5z"/></svg>Start test</button>
+  <div class="running" id="running">
+    <span class="run-name" id="run-name"></span>
+    <div class="views layouts" role="group" aria-label="Layout">
+      <button class="layout" data-layout="film">Film</button>
+      <button class="layout" data-layout="report">Report</button>
+      <button class="layout" data-layout="map">Map</button>
+    </div>
     <button type="button" id="stop" class="ghost" hidden><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="3.5" y="3.5" width="9" height="9" rx="1.5"/></svg>Stop</button>
-  </form>
+    <button type="button" id="again" class="primary" hidden>New test</button>
+  </div>
 </header>
 
-<main id="live" class="bench">
-  <section class="device" aria-label="Device screen">
-    <div class="phone">
-      <div class="screen">
-        <img id="frame" alt="">
-        <svg id="overlay" viewBox="0 0 1 1" preserveAspectRatio="none" aria-hidden="true"></svg>
-        <div id="idle" class="idle">
-          <p>Pick a game and press <b>Start test</b>.</p>
-          <p class="hint" id="device-hint"></p>
-        </div>
+<main id="setup" class="setup" hidden>
+  <form id="start-form">
+    <h2>New test</h2>
+    <div class="setup-cols">
+      <fieldset><legend>Game</legend><div class="opts" id="profile"></div></fieldset>
+      <div><fieldset><legend>Who decides</legend><div class="opts" id="strategy">
+        <label class="opt"><input type="radio" name="strategy" value="heuristic"><b>Rules</b><span>No models, free</span></label>
+        <label class="opt"><input type="radio" name="strategy" value="hierarchical" checked><b>Jev, Qwen-VL when unsure</b><span>Cheap model first, vision model when it is not sure</span></label>
+        <label class="opt"><input type="radio" name="strategy" value="fast_only"><b>Jev only</b><span>Text model, never sees the picture</span></label>
+        <label class="opt"><input type="radio" name="strategy" value="vlm_every_step"><b>Qwen-VL every step</b><span>Vision model, slowest and most expensive</span></label>
+        <label class="opt"><input type="radio" name="strategy" value="random"><b>Random taps</b><span>Baseline to compare with</span></label>
+      </div></fieldset>
+    <div class="setup-go">
+      <p id="device-hint" role="status"></p>
+      <button type="submit" id="start" class="primary"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2.5v11l9-5.5z"/></svg>Start test</button>
+    </div>
+    <section class="recent" id="recent" hidden><h3>Open an earlier test</h3><ul id="recent-list"></ul></section>
       </div>
     </div>
-    <p class="legend"><i class="sw fast"></i>chosen by Jev <i class="sw slow"></i>chosen by Qwen-VL <i class="sw seen"></i>detected element</p>
+  </form>
+</main>
+
+<main id="live" class="bench" hidden>
+  <section class="summary" aria-label="Result so far">
+    <h2 id="sum-title"></h2>
+    <p><span id="sum-text"></span> <a id="sum-file" hidden target="_blank" rel="noopener">Open as one page to share</a></p>
+    <div class="progress"><div class="progress-fill"></div></div>
   </section>
 
-  <div class="stage">
-    <section class="mind" aria-label="What the agent is doing">
-      <div class="now">
-        <p class="now-label" id="now-label">Waiting</p>
-        <p class="now-action" id="now-action">No test running</p>
-        <p class="now-why" id="now-why"></p>
-        <div class="confidence" id="confidence" hidden>
-          <div class="track"><div class="fill" id="conf-fill"></div><div class="threshold" id="conf-threshold"></div></div>
-          <p id="conf-text"></p>
+  <section class="device" aria-label="Device screen">
+    <div class="screen">
+      <img id="frame" alt="">
+      <svg id="overlay" viewBox="0 0 1 1" preserveAspectRatio="none" aria-hidden="true"></svg>
+      <p id="idle" class="idle">Opening the game</p>
+      <span id="peek-step" class="peek-step" hidden></span>
+      <button type="button" id="peek" class="peek" hidden></button>
+    </div>
+  </section>
+
+  <section class="mind" aria-label="What the agent is doing">
+    <div class="now">
+      <p class="now-label" id="now-label"></p>
+      <p class="now-action" id="now-action"></p>
+      <p class="now-why" id="now-why"></p>
+      <div class="confidence" id="confidence" hidden>
+        <div class="track"><div class="fill" id="conf-fill"></div><div class="threshold" id="conf-threshold"></div></div>
+        <p id="conf-text"></p>
+      </div>
+    </div>
+    <dl class="numbers">
+      <div><dt>Step</dt><dd id="n-step">0</dd></div>
+      <div><dt>Screens found</dt><dd id="n-screens">0</dd></div>
+      <div><dt>Sent to Qwen-VL</dt><dd id="n-esc">0%</dd></div>
+      <div><dt>Model cost</dt><dd id="n-cost">$0</dd></div>
+    </dl>
+  </section>
+
+  <section class="panel">
+    <nav class="tabs" role="tablist" aria-label="Details">
+      <button class="tab on" role="tab" data-pane="pane-log" aria-selected="true">Decisions</button>
+      <button class="tab" role="tab" data-pane="pane-inside" id="tab-inside" aria-selected="false" hidden>Inside the game</button>
+      <span class="layers" id="layers"></span>
+    </nav>
+    <section class="pane" id="pane-log" role="tabpanel" aria-label="Decisions">
+      <ol class="log" id="log" aria-live="off"></ol>
+    </section>
+    <section class="pane inside" id="pane-inside" role="tabpanel" aria-label="What the game reports" hidden>
+      <div class="inside-board">
+        <p class="where" id="in-where"></p>
+        <div id="board-wrap" hidden>
+          <div class="board" id="board"></div>
+          <p class="board-note" id="board-note"></p>
         </div>
       </div>
-      <dl class="numbers">
-        <div><dt>Step</dt><dd id="n-step">0</dd></div>
-        <div><dt>Screens found</dt><dd id="n-screens">0</dd></div>
-        <div><dt>Sent to Qwen-VL</dt><dd id="n-esc">0%</dd></div>
-        <div><dt>Model cost</dt><dd id="n-cost">$0.000</dd></div>
-      </dl>
-      <div class="progress"><div id="progress-fill"></div></div>
+      <div class="inside-lists">
+        <h3 class="sub">Counters</h3>
+        <dl class="counters" id="counters"></dl>
+        <p class="more" id="counters-more"></p>
+        <h3 class="sub">Buttons</h3>
+        <ul class="elements" id="elements"></ul>
+      </div>
     </section>
+  </section>
 
-    <div class="card panel">
-      <nav class="tabs" role="tablist" aria-label="Details">
-        <button class="tab on" role="tab" data-pane="pane-log" aria-selected="true">Decisions</button>
-        <button class="tab" role="tab" data-pane="pane-bugs" id="tab-bugs" aria-selected="false">Bugs
-          <span id="bug-count" class="count">0</span></button>
-        <button class="tab" role="tab" data-pane="pane-inside" id="tab-inside" aria-selected="false" hidden>Inside the game</button>
-        <span class="layers" id="layers"></span>
-      </nav>
+  <section class="found" aria-label="Bugs found">
+    <h2>Bugs <span id="bug-count" class="count">0</span></h2>
+    <ol id="bug-list" class="bug-list"></ol>
+    <p class="empty" id="bug-empty">Bugs show up here the moment an oracle catches one.</p>
+  </section>
 
-      <section class="pane" id="pane-log" role="tabpanel" aria-label="Decisions">
-        <ol class="log" id="log" aria-live="off"></ol>
-      </section>
+  <section class="film" aria-label="The run, frame by frame">
+    <div class="flags" id="flags"></div>
+    <div class="strip" id="strip"></div>
+    <div class="head" id="head"></div>
+    <div class="ticks" id="ticks" aria-hidden="true"></div>
+  </section>
 
-      <section class="pane bugs" id="pane-bugs" role="tabpanel" aria-label="Bugs found" hidden>
-        <ol id="bug-list" class="bug-list"></ol>
-        <p class="empty" id="bug-empty">Bugs show up here the moment an oracle catches one.</p>
-      </section>
-
-      <section class="pane inside" id="pane-inside" role="tabpanel" aria-label="What the game reports" hidden>
-        <div class="inside-board">
-          <p class="where" id="in-where"></p>
-          <div id="board-wrap" hidden>
-            <div class="board" id="board"></div>
-            <p class="board-note" id="board-note"></p>
-          </div>
-        </div>
-        <div class="inside-lists">
-          <h3 class="sub">Counters</h3>
-          <dl class="counters" id="counters"></dl>
-          <p class="more" id="counters-more"></p>
-          <h3 class="sub">Buttons</h3>
-          <ul class="elements" id="elements"></ul>
-        </div>
-      </section>
-    </div>
-  </div>
+  <section class="map" aria-label="Screens the agent has found">
+    <div class="canvas" id="map"></div>
+  </section>
 </main>
 
 <main id="history" class="history" hidden>
@@ -107,10 +133,6 @@
     <thead><tr><th>When</th><th>Game</th><th>Decisions</th><th>Bugs</th><th>Steps</th><th>Screens</th><th>Sent to VLM</th><th>Cost</th></tr></thead>
     <tbody id="runs"></tbody>
   </table></div>
-  <section class="run-detail card" id="run-detail" hidden>
-    <h2 id="run-title" class="card-title"></h2>
-    <ol class="bug-list wide" id="run-bugs"></ol>
-  </section>
 </main>
 
 <template id="bug-tpl">
@@ -119,11 +141,10 @@
     <div>
       <p class="bug-sev"></p>
       <p class="bug-title"></p>
-      <p class="bug-detail"></p>
-      <details><summary>Steps to reproduce</summary><ol class="repro"></ol></details>
+      <details><summary>Details and steps</summary><p class="bug-detail"></p><ol class="repro"></ol></details>
     </div>
   </li>
 </template>
-<script src="/static/app.js?v=9"></script>
+<script src="/static/app.js?v=13"></script>
 </body>
 </html>

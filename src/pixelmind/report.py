@@ -23,6 +23,7 @@ import cv2
 import numpy as np
 from PIL import Image
 
+from .screen_names import screen_name
 from .types import Decision, Finding, ScreenState
 
 
@@ -38,6 +39,7 @@ class RunRecorder:
         self.rows: list[dict] = []  # for the HTML report
         self.screens: dict[str, dict] = {}  # signature -> first thumbnail + texts
         self._thumb = ""
+        self._names: set[str] = set()  # object names seen so far, to name the next new screen
 
     def frame(self, rgb: np.ndarray) -> None:
         h, w = rgb.shape[:2]
@@ -50,6 +52,8 @@ class RunRecorder:
     def step(self, state: ScreenState, decision: Decision | None, mode: str, note: str = "") -> None:
         row = {"step": state.step, "mode": mode, "screen": state.signature, "new_screen": state.is_new,
                "texts": state.texts[:6], "note": note}
+        if state.signature not in self.screens:
+            row["name"] = screen_name(state, self._names)
         if decision is not None:
             row |= {"layer": decision.layer, "action": decision.action.describe(),
                     "confidence": round(decision.confidence, 3), "cost_usd": decision.cost_usd,
@@ -58,7 +62,8 @@ class RunRecorder:
         self._actions.write(json.dumps(row, ensure_ascii=False) + "\n")
         self._actions.flush()
         self.rows.append(row | {"thumb": self._thumb})
-        self.screens.setdefault(state.signature, {"thumb": self._thumb, "texts": state.texts[:4], "step": state.step})
+        self.screens.setdefault(state.signature, {"thumb": self._thumb, "texts": state.texts[:4], "step": state.step,
+                                                    "name": row.get("name", "")})
 
     def add(self, finding: Finding, repro_steps: list[str]) -> bool:
         """Returns True if this is a new finding (duplicates in a run are merged, FR-20)."""
