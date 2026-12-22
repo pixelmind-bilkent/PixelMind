@@ -1,6 +1,6 @@
-# PixelMind on one page (20 December 2026)
+# PixelMind on one page (22 December 2026)
 
-For slides and the poster. Every number comes from a run on 20 December 2026, on Gem-Match3 with bugs that we
+For slides and the poster. Every number comes from a run on 20 or 22 December 2026, on Gem-Match3 with bugs that we
 wrote ourselves. Details: [gemmatch3-bugs.md](gemmatch3-bugs.md). The live part of the demo:
 [demo.md](demo.md).
 
@@ -24,17 +24,17 @@ Each finding comes with a GIF clip, a screenshot, and a JUnit file for CI.
 
 | | |
 |---|---|
-| Live run, 200 steps, rule-based | all 6 injected bugs, 233 s, $0 |
-| Same with both models, 80 steps | all 6 injected bugs, 125 s, about US$0.002, 4% of steps sent to Qwen-VL |
-| Vision fallback against the Bridge, 9 frames | 78% of buttons found, 71% of texts read exactly, 0.31 s per frame |
+| Live run with six bugs on, 120 steps, our code only (22 December) | all 6 injected bugs, 145 s, $0 |
+| Same with both models, 155 steps (22 December) | all 6 injected bugs in the first 51 steps, 197 s, about US$0.002, 7 steps decided by Qwen-VL |
+| Vision fallback against the Bridge, 9 frames (20 December) | 78% of buttons found, 71% of texts read exactly, 0.31 s per frame |
 
-Benchmark: 28 runs of 150 steps, one injected bug per run, no model.
+Benchmark of 22 December: twelve injected bugs, one bug per run, 150 steps, no model, one run per bug for both.
 
 | | Our agent | Random taps |
 |---|---|---|
-| Bug runs that caught their bug | 12 of 12 | 8 of 12 |
-| False alarms on the clean build | 0 in 2 | 0 in 2 |
-| Highest level reached | level 3 | level 1 |
+| Bugs found, of 12 | 12 | 4 |
+| Bugs found that need a played level, of 8 | 8 | 1 |
+| False alarms on the clean build | 0 | 0 |
 
 It also found bugs that the game has without ours. The newest is a crash on level 3 whose cause we have not
 pinned down yet.
@@ -52,8 +52,10 @@ pinned down yet.
 
 ## Limits (say them)
 
-- One game, six bugs that we wrote, and the agent tuned on the same game. Two runs per bug.
-- The project goal is two games and ten bugs (Spring 2027).
+- One game, twelve bugs that we wrote, and the agent tuned on the same game. One run per bug in the comparison.
+- One bug was missed in the first run of the benchmark because of a wrong pattern in a rule of ours. We fixed it
+  and measured that bug again.
+- The project goal is two games (Spring 2027). We have one.
 - Model-written cases still expect numbers the model made up. Taking the checks from the clean build
   (`testgen record`) is built but not yet tried on the game.
 - On a commercial game (Royal Kingdom, iPhone) the agent plays, but no oracle has fired yet.

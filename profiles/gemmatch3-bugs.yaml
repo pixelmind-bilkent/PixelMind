@@ -8,6 +8,14 @@ title: Gem-Match3 with injected bugs
 
 device:
   bugs: [crash_settings, freeze_fortune, softlock_level_end, missing_texture, free_coins, wrong_moves]
+  # A move on the board waits longer than a tap in a menu, so that people can follow the game in a demo.
+  # The benchmark in docs/gemmatch3-bugs.md was measured without this.
+  swipe_settle_seconds: 0.9
+  wait_ends_early: true     # a wait for falling tiles ends when the board takes a move again
+
+# The top bar is on the main menu and on the level panel. In a demo the agent presses each of its buttons
+# once, so that it starts to play sooner. The benchmark was measured without this.
+look_once: true
 
 # Benchmark: which finding counts as catching which bug. "oracle: words" asks for the words in the finding,
 # because the game has crashes of its own.
@@ -18,6 +26,14 @@ ground_truth:
   missing_texture: [rendering]
   free_coins: ["invariant: booster"]
   wrong_moves: ["invariant: a swap that moves tiles"]
+  # These six only show up while a level is played (added on 22 Dec 2026). They are not in device.bugs above: some of them hide
+  # another bug when both are on (wrong_moves and double_move cancel each other).
+  double_move: ["invariant: not more"]
+  crash_booster: ["crash: injected: booster"]
+  texture_after_booster: [rendering]
+  crash_goal_done: ["crash: injected: goal"]
+  freeze_level_won: [freeze]
+  progress_lost: ["invariant: stays won"]
 
 # What Gem-Match3 does wrong without our help, in the build that we make. PixelMind reported all of these on
 # 19 Dec 2026 and we read the code for each. docs/gemmatch3-bugs.md has the details.
@@ -28,3 +44,10 @@ known_findings:
   - "crash: TNTRocketMergeAction.Execute"
   - "crash: ItemDatabaseSO.GetNormalItemParticleEffect"   # seen 20 Dec 2026 on level 3
   - "invariant: combining two boosters"
+
+# Jev asks Qwen-VL below this confidence. The other profiles use 0.3, where Qwen-VL first came in after about
+# 60 steps (two runs on 22 Dec 2026). In twelve runs of that day Jev made 108 choices of its own. Its confidence
+# was under 0.5 in 46 of them, under 0.6 in 70 and under 0.7 in 86. With 0.6 Qwen-VL is asked in about two of
+# three choices and Jev still decides the rest alone. It costs a few more Qwen-VL calls.
+decision:
+  confidence_threshold: 0.6

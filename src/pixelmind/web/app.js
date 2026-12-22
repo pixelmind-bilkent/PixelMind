@@ -1,18 +1,18 @@
 // PixelMind console: polls /api/live and draws the current moment.
 const $ = (id) => document.getElementById(id);
-const LAYER = { fast: "Jev", slow: "Qwen-VL", heuristic: "Rules", random: "Random", system: "System" };
-const THRESHOLD = 0.3;
+const LAYER = { fast: "Jev", slow: "Qwen-VL", heuristic: "Our code", random: "Random", system: "System" };
+let THRESHOLD = 0.3;  // Jev asks Qwen-VL below this; each test says its own
 const MAX_COUNTERS_SHOWN = 12;
 // Board cells are drawn in the colour the game names ("red", "Blue Item"); other kinds get a stable hue.
 const TILE = { red: "#d8433c", green: "#3fa35a", blue: "#3b7fd9", yellow: "#e6b422", purple: "#8c56c9",
   orange: "#e8853a", pink: "#e06aa8", cyan: "#3bb6c4", white: "#e8ecf0", brown: "#8a5a3c" };
 const SPECIAL = { rocket_h: ["\u2194", "horizontal rocket"], rocket_v: ["\u2195", "vertical rocket"],
   tnt: ["\u2738", "TNT"], ball: ["\u25C9", "light ball"], propeller: ["\u2723", "propeller"] };
-const ORACLE = { crash: "Crash", freeze: "Freeze", soft_lock: "Soft lock", rendering: "Rendering", invariant: "Broken rule",
+const ORACLE = { crash: "Crash", freeze: "Freeze", soft_lock: "Soft lock", rendering: "Rendering", invariant: "Game rule broken",
   vlm: "Looks wrong" };
 const DEVICE = { unity: "Unity, on this computer", ios: "iPhone", android: "Android phone" };
 const STRATEGY = { hierarchical: "Jev + Qwen-VL", fast_only: "Jev only", vlm_every_step: "Qwen-VL every step",
-  heuristic: "Rules", random: "Random taps" };
+  heuristic: "Our code only", random: "Random taps" };
 const MODEL_STRATEGIES = ["hierarchical", "fast_only", "vlm_every_step"];
 const SLOTS = 40;  // pictures on the film strip
 let lastFrame = -1, lastLog = -1, shownBugs = 0, wasRunning = false, options = null;
@@ -174,7 +174,8 @@ const activePane = () => document.querySelector(".tab.on").dataset.pane;
 function resetLive() {
   showPane("pane-log");
   lastFrame = -1; lastLog = -1; shownBugs = 0; peeked = null;
-  for (const id of ["bug-list", "log", "strip", "flags", "ticks", "map", "overlay"]) $(id).innerHTML = "";
+  for (const id of ["bug-list", "again-list", "log", "strip", "flags", "ticks", "map", "overlay"]) $(id).innerHTML = "";
+  $("again-box").hidden = true;
   for (const id of ["layers", "now-why", "sum-text", "run-name"]) $(id).textContent = "";
   $("frame").removeAttribute("src");
   $("peek").hidden = $("peek-step").hidden = true; $("confidence").hidden = true;
@@ -199,6 +200,7 @@ async function tick() {
 function render(s) {
   if (s.frame_id < lastFrame) resetLive();  // a new test was started from another window
   now = s;
+  if (s.threshold) THRESHOLD = s.threshold;
   stage();
   $("stop").hidden = !s.running;
   if (!s.running) $("stop").disabled = false;
@@ -217,6 +219,7 @@ function render(s) {
     drawLog(s.log, s.run);
     drawBugs($("bug-list"), s.findings.slice(shownBugs), s.run, !loaded);
     shownBugs = s.findings.length;
+    drawSeen(s.findings);
     $("bug-count").textContent = shownBugs;
     $("bug-empty").hidden = shownBugs > 0;
     drawFilm(s);
@@ -225,6 +228,7 @@ function render(s) {
   if (fresh || wasRunning !== s.running) drawSummary(s);
   if (peeked != null && !s.running) $("peek").textContent = "Show last step";
   if (!s.running && (s.frame_id > 0 || s.error) && (wasRunning || fresh)) finished(s);
+  if (wasRunning && !s.running && peeked == null) showLive();  // the moving picture ended: show the last step
   wasRunning = s.running;
 }
 
@@ -236,7 +240,17 @@ function showLive() {
   peeked = null;
   $("peek").hidden = $("peek-step").hidden = true;
   if (!now || !now.frame_id) return;
-  $("frame").src = opened ? framePath(now.run, now.event.step) : `/api/live/frame.jpg?${now.frame_id}`;
+  const frame = $("frame");
+  if (!opened && now.running && now.stream) {
+    // A Unity game sends a moving picture. Set it once: setting it again at every step would restart it.
+    if (!frame.src.endsWith("/api/live/stream")) {
+      frame.onerror = () => { frame.onerror = null; frame.src = `/api/live/frame.jpg?${now.frame_id}`; };
+      frame.src = "/api/live/stream";
+    }
+  } else {
+    frame.onerror = null;
+    frame.src = opened ? framePath(now.run, now.event.step) : `/api/live/frame.jpg?${now.frame_id}`;
+  }
   drawOverlay(now.event);
 }
 // Shows the picture of a past step in the phone. The test goes on; the button on the phone leads back.
@@ -377,6 +391,10 @@ function drawNow(ev) {
   document.querySelector(".progress-fill").style.width = `${Math.min(100, (100 * ev.step) / ev.max_steps)}%`;
   const tally = Object.entries(ev.layers || {}).map(([k, n]) => `${LAYER[k] || k} ${n}`).join(", ");
   $("layers").textContent = tally;  // beside the tabs: "Jev 41, Qwen-VL 3"
+  const checks = ev.checks || [];  // what the oracles looked at after this step: a failed one is a bug
+  $("checked").hidden = !checks.length;
+  $("checks").innerHTML = checks.map((c) => `<li class="${c.ok ? "ok" : "bad"}${c.rule ? " rule" : ""}">${
+    c.ok ? "\u2713" : "\u2715"} ${escapeHtml(c.label)}</li>`).join("");
   if (!a) {
     $("now-label").textContent = `Step ${ev.step}`;
     $("now-action").textContent = ev.note || "Looking at the screen";
@@ -384,7 +402,7 @@ function drawNow(ev) {
     $("confidence").hidden = true;
     return;
   }
-  $("now-label").textContent = `Step ${ev.step}, ${ev.mode} test, decided by ${LAYER[a.layer]}`;
+  $("now-label").textContent = `Step ${ev.step}, ${ev.mode} test, decided by ${a.layer === "heuristic" ? "our code" : LAYER[a.layer]}`;
   $("now-action").textContent = plain(a.text);
   $("now-why").textContent = whyText(a);
   const p = a.layer === "fast" ? a.confidence : a.fast_confidence;
@@ -394,8 +412,8 @@ function drawNow(ev) {
     $("conf-fill").style.background = p >= THRESHOLD ? "var(--fast)" : "var(--slow)";
     $("conf-threshold").style.left = `${THRESHOLD * 100}%`;
     $("conf-text").textContent = p >= THRESHOLD
-      ? `Jev is ${Math.round(p * 100)}% sure, above the ${THRESHOLD * 100}% bar, so no big model was needed.`
-      : `Jev was only ${Math.round(p * 100)}% sure, below the ${THRESHOLD * 100}% bar, so Qwen-VL looked at the screen.`;
+      ? `Jev is ${Math.round(p * 100)}% sure, above the ${Math.round(THRESHOLD * 100)}% bar, so no big model was needed.`
+      : `Jev was only ${Math.round(p * 100)}% sure, below the ${Math.round(THRESHOLD * 100)}% bar, so Qwen-VL looked at the screen.`;
   }
 }
 
@@ -464,13 +482,11 @@ function drawBoard(board) {
 }
 
 function whyText(a) {
-  if (a.layer === "slow") {
-    const reason = a.reason.replace(/^escalated \([^)]*\):\s*/, "");
-    return `Qwen-VL: "${reason}" (${a.latency.toFixed(1)} s, $${a.cost.toFixed(5)})`;
-  }
-  if (a.layer === "fast") return `${a.latency.toFixed(2)} s, $${a.cost.toFixed(6)}`;
-  if (a.layer === "heuristic") return a.reason || "Least-tried action on this screen.";
-  return "";
+  // The server says in plain words what the step is for. A model also shows how long it took and what it cost.
+  const what = a.intent || a.reason || "";
+  if (a.layer === "slow") return `${what} (${a.latency.toFixed(1)} s, $${a.cost.toFixed(5)})`;
+  if (a.layer === "fast") return `${what} (${a.latency.toFixed(2)} s, $${a.cost.toFixed(6)})`;
+  return what;
 }
 
 function drawLog(lines, run) {
@@ -484,6 +500,28 @@ function drawLog(lines, run) {
     <span class="who">${LAYER[l.layer] || l.layer}${l.p != null ? " " + Math.round(l.p * 100) + "%" : ""}</span>
     <span>${escapeHtml(plain(l.text))}${l.new_screen ? '<span class="tag">new screen</span>' : ""}</span>
     <span class="why">${escapeHtml(plain(l.why || ""))}</span></li>`).join("");
+}
+
+// A bug that happens again gets no second card: its card counts how often it was seen.
+function drawSeen(bugs) {
+  // On top of the panel: the bugs that came up again, the latest first, with the step of the last time.
+  const again = bugs.filter((b) => b.seen > 1 && b.last != null).sort((a, b) => b.last - a.last);
+  $("again-box").hidden = !again.length;
+  $("again-list").innerHTML = again.map((b) => `<li class="${b.severity}${now && b.last === now.event.step ? " hot" : ""}">
+    <b>${ORACLE[b.oracle] || b.oracle}</b><span class="what">${escapeHtml(b.short)}</span>
+    <span class="when">step ${b.last}, ${b.seen} times</span></li>`).join("");
+  const cards = {};
+  for (const node of document.querySelectorAll(".bug[data-key]")) (cards[node.dataset.key] ||= []).push(node);
+  for (const b of bugs) {
+    for (const node of cards[`${b.step}|${b.title}`] || []) {
+      const text = b.seen > 1 ? `seen ${b.seen} times` : "";
+      const span = node.querySelector(".seen");
+      if (span.textContent !== text) {
+        span.textContent = text;
+        if (text) { node.classList.remove("again"); void node.offsetWidth; node.classList.add("again"); }
+      }
+    }
+  }
 }
 
 function drawBugs(list, bugs, runId, fresh) {
@@ -504,6 +542,17 @@ function drawBugs(list, bugs, runId, fresh) {
       b.needs_review ? ", needs review" : ""}`;
     node.querySelector(".bug-title").textContent = b.short;
     node.querySelector(".bug-title").title = b.title;
+    if (b.origin) {  // "We added this bug" or "The game's own bug", next to the kind of bug
+      const tag = document.createElement("span");
+      tag.className = `origin ${b.origin.kind}`;
+      tag.textContent = b.origin.text;
+      node.querySelector(".bug-sev").append(tag);
+    }
+    node.querySelector(".bug-why").textContent = b.why || "";
+    node.dataset.key = `${b.step}|${b.title}`;
+    const seen = document.createElement("span");
+    seen.className = "seen";
+    node.querySelector(".bug-sev").append(seen);
     node.querySelector(".bug-detail").textContent = b.detail;
     node.querySelector(".repro").innerHTML = b.repro.map((r) => `<li>${escapeHtml(r)}</li>`).join("");
     list.prepend(node);

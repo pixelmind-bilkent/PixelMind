@@ -32,7 +32,7 @@
     <div class="setup-cols">
       <fieldset><legend>Game</legend><div class="opts" id="profile"></div></fieldset>
       <div><fieldset><legend>Who decides</legend><div class="opts" id="strategy">
-        <label class="opt"><input type="radio" name="strategy" value="heuristic"><b>Rules</b><span>No models, free</span></label>
+        <label class="opt"><input type="radio" name="strategy" value="heuristic"><b>Our code only</b><span>Solver and fixed rules, no models, free</span></label>
         <label class="opt"><input type="radio" name="strategy" value="hierarchical" checked><b>Jev, Qwen-VL when unsure</b><span>Cheap model first, vision model when it is not sure</span></label>
         <label class="opt"><input type="radio" name="strategy" value="fast_only"><b>Jev only</b><span>Text model, never sees the picture</span></label>
         <label class="opt"><input type="radio" name="strategy" value="vlm_every_step"><b>Qwen-VL every step</b><span>Vision model, slowest and most expensive</span></label>
@@ -70,6 +70,10 @@
       <p class="now-label" id="now-label"></p>
       <p class="now-action" id="now-action"></p>
       <p class="now-why" id="now-why"></p>
+      <div class="checked" id="checked" hidden>
+        <p>Checked at this step</p>
+        <ul class="checks" id="checks"></ul>
+      </div>
       <div class="confidence" id="confidence" hidden>
         <div class="track"><div class="fill" id="conf-fill"></div><div class="threshold" id="conf-threshold"></div></div>
         <p id="conf-text"></p>
@@ -112,6 +116,10 @@
 
   <section class="found" aria-label="Bugs found">
     <h2>Bugs <span id="bug-count" class="count">0</span></h2>
+    <div class="again-box" id="again-box" hidden>
+      <p>Seen again</p>
+      <ol id="again-list" class="again-list"></ol>
+    </div>
     <ol id="bug-list" class="bug-list"></ol>
     <p class="empty" id="bug-empty">Bugs show up here the moment an oracle catches one.</p>
   </section>
@@ -141,6 +149,7 @@
     <div>
       <p class="bug-sev"></p>
       <p class="bug-title"></p>
+      <p class="bug-why"></p>
       <details><summary>Details and steps</summary><p class="bug-detail"></p><ol class="repro"></ol></details>
     </div>
   </li>

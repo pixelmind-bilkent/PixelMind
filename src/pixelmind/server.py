@@ -7,8 +7,10 @@ One test runs at a time, in a background thread. The page polls /api/live a few 
 
 from __future__ import annotations
 
+import base64
 import json
 import os
+import socket
 import threading
 import time
 from pathlib import Path
@@ -16,10 +18,11 @@ from types import SimpleNamespace
 
 import cv2
 from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse, Response
+from fastapi.responses import FileResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
+from . import explain
 from .config import Profile
 from .report_html import short_title
 from .screen_names import screen_name
@@ -93,8 +96,12 @@ class Live:
         self.profile_file = file
         self.profile = profile.name if profile else None
         self.strategy = profile.decision.strategy if profile else None
+        self.threshold = profile.decision.confidence_threshold if profile else None  # Jev asks Qwen-VL below it
         self.frame_jpeg: bytes | None = None
         self.frame_id = 0
+        # A Unity game can show itself live: the Bridge takes a second connection next to the agent's.
+        self.stream_port = profile.device.bridge_port if profile and profile.device.type == "unity" else None
+        self.profile_obj = profile  # says which checks apply and which bugs we added ourselves
         self.event: dict = {}
         self.log: list[dict] = []
         self.findings: list[dict] = []
@@ -125,6 +132,11 @@ class Live:
                           "box": [e.box[0] / w, e.box[1] / h, e.box[2] / w, e.box[3] / h]} for e in state.elements],
             "action": None, "bridge": bridge_summary(state, d.action if d else None),
         }
+        if self.profile_obj is not None:
+            oracles = [o.name for o in getattr(self.agent, "oracles", [])] or [c[0] for c in explain.CHECKS]
+            # A bug that is still on the screen fails its check at every step, not only when it is first found.
+            info["checks"] = explain.checks(oracles, ev.get("observed", ev["new_findings"]), self.profile_obj.invariants,
+                                            d.action if d else None)
         for name, value in state.counters.items():
             if name in self.counters and self.counters[name] != value:
                 self.counter_moved[name] = ev["step"]
@@ -140,21 +152,30 @@ class Live:
             info["action"] = {
                 "text": a.describe(), "kind": a.kind, "layer": d.layer, "confidence": d.confidence,
                 "fast_confidence": d.fast_confidence, "reason": d.reason, "cost": d.cost_usd,
+                "intent": explain.intent(d.layer, d.reason, ev.get("choices")),
                 "latency": d.latency_s, "point": [a.x / w, a.y / h] if a.kind == "tap" else None,
             }
         with self.lock:
             self.frame_jpeg, self.frame_id, self.event, self.run_dir = buf.tobytes(), self.frame_id + 1, info, ev["run_dir"]
             line = {"step": ev["step"], "text": info["action"]["text"] if d else ev["note"],
                     "layer": d.layer if d else "system", "p": d.confidence if d and d.layer == "fast" else None,
-                    "new_screen": state.is_new, "why": d.reason if d else ""}
+                    "new_screen": state.is_new,
+                    "why": explain.intent(d.layer, d.reason, ev.get("choices")) if d else ""}
             self.log = (self.log + [line])[-300:]
             sig = state.signature
             name = "" if sig in self.screens else screen_name(state, self.names)
             self.visit(sig, name, ev["step"], len(ev["new_findings"]), restarted=d is None)
             for f in ev["new_findings"]:
-                self.findings.append({"title": f.title, "short": short_title(f.title), "severity": f.severity, "oracle": f.oracle,
+                self.findings.append({"title": f.title, "short": explain.headline(f) or short_title(f.title),
+                                      "severity": f.severity, "oracle": f.oracle,
                                       "detail": f.detail, "step": f.step, "repro": f.repro_steps,
-                                      "clip": f.video, "needs_review": f.needs_review})
+                                      "clip": f.video, "needs_review": f.needs_review,
+                                      "why": explain.reason(f), "origin": explain.origin(f, self.profile_obj),
+                                      "seen": 1})
+            for f in ev.get("observed", []):  # the same bug again: its card counts up
+                for card in self.findings:
+                    if card["step"] == f.step and card["title"] == f.title and f.occurrences > card["seen"]:
+                        card["seen"], card["last"] = f.occurrences, ev["step"]
 
     def visit(self, sig: str, name: str, step: int, bugs: int, restarted: bool) -> None:
         if sig not in self.screens:
@@ -175,7 +196,8 @@ class Live:
     def snapshot(self) -> dict:
         with self.lock:
             return {"running": self.running, "profile": self.profile, "profile_file": self.profile_file,
-                    "strategy": self.strategy,
+                    "strategy": self.strategy, "stream": self.running and self.stream_port is not None,
+                    "threshold": self.threshold,
                     "frame_id": self.frame_id, "event": self.event, "log": self.log[-60:],
                     "map": self.map(),
                     "findings": self.findings, "run": _run_id(self.run_dir), "error": self.error,
@@ -323,6 +345,58 @@ def live_frame():
     return Response(live.frame_jpeg, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
 
 
+STREAM_FPS = 30
+
+
+def _bridge_frames(port: int):
+    """JPEG frames of the running game, asked from the Bridge on a connection of our own. The agent keeps its
+    connection, so the picture moves between two steps too. A frozen or restarting game gives no frame for a
+    while: we wait and connect again, and stop when the test stops."""
+    sock, buf = None, b""
+    try:
+        while live.running and live.stream_port == port:
+            began = time.time()
+            try:
+                if sock is None:
+                    sock, buf = socket.create_connection(("127.0.0.1", port), timeout=2.0), b""
+                    sock.settimeout(8.0)
+                sock.sendall(b"shot\n")
+                while b"\n" not in buf:
+                    chunk = sock.recv(1 << 20)
+                    if not chunk:
+                        raise OSError("the game closed the connection")
+                    buf += chunk
+                raw, buf = buf.split(b"\n", 1)
+                jpg = json.loads(raw).get("jpg")
+            except (OSError, ValueError):
+                if sock is not None:
+                    sock.close()
+                sock, jpg = None, None
+                time.sleep(0.3)
+            if jpg:
+                yield base64.b64decode(jpg)
+            time.sleep(max(0.0, 1 / STREAM_FPS - (time.time() - began)))
+    finally:
+        if sock is not None:
+            sock.close()
+
+
+@app.get("/api/live/stream")
+def live_stream():
+    """The game as a moving picture (MJPEG), for the screen of the test bench."""
+    port = live.stream_port
+    if not live.running or port is None:
+        raise HTTPException(404)
+
+    def parts():
+        for jpg in _bridge_frames(port):
+            yield (b"--frame\r\nContent-Type: image/jpeg\r\nContent-Length: " + str(len(jpg)).encode()
+                   + b"\r\n\r\n" + jpg + b"\r\n")
+
+    return StreamingResponse(parts(), media_type="multipart/x-mixed-replace; boundary=frame",
+                             headers={"Cache-Control": "no-store"})
+
+
 @app.get("/api/runs")
 def runs():
     out = []
@@ -345,6 +419,10 @@ def past_run(run_id: str):
     findings = json.loads((d / "findings.json").read_text())
     rows = [json.loads(line) for line in (d / "actions.jsonl").read_text().splitlines() if line]
     seen, log = Live(), []
+    try:  # the profile says which of the bugs we added; a run of a profile that is gone shows none of that
+        profile = Profile.load(PROFILES / f"{summary['profile']}.yaml")
+    except Exception:  # noqa: BLE001 - any unreadable profile
+        profile = None
     for r in rows:
         # Runs from before 22 Dec 2026 have no screen names in the file: a text on the screen has to do.
         name = r.get("name") or screen_name(SimpleNamespace(texts=r["texts"]), set())
@@ -354,16 +432,20 @@ def past_run(run_id: str):
             seen.layers[layer] = seen.layers.get(layer, 0) + 1
         log.append({"step": r["step"], "text": r.get("action") or r["note"], "layer": layer,
                     "p": r["confidence"] if layer == "fast" else None, "new_screen": r["new_screen"],
-                    "why": r.get("reason", "")})
+                    "why": explain.intent(layer, r.get("reason", ""))})
     event = {"step": rows[-1]["step"] if rows else 0, "max_steps": summary["steps"], "screens": summary["screens"],
              "cost": summary["cost_usd"]["total"], "escalation_rate": summary["escalation_rate"],
              "elements": [], "action": None, "note": "", "bridge": None, "layers": seen.layers}
     return {"running": False, "profile": summary["profile"], "profile_file": None, "strategy": summary["strategy"],
             "frame_id": 1, "event": event, "log": log, "map": seen.map(), "run": d.name, "error": None,
             "elapsed": summary["duration_s"], "when": (d / "summary.json").stat().st_mtime,
-            "findings": [{"title": f["title"], "short": short_title(f["title"]), "severity": f["severity"],
+            "threshold": summary.get("threshold"),
+            "findings": [{"title": f["title"], "short": explain.headline(f) or short_title(f["title"]),
+                          "severity": f["severity"],
                           "oracle": f["oracle"], "detail": f["detail"], "step": f["step"], "repro": f["repro_steps"],
-                          "clip": f["video"], "needs_review": f["needs_review"]} for f in findings]}
+                          "clip": f["video"], "needs_review": f["needs_review"],
+                          "why": explain.reason(f), "origin": explain.origin(f, profile),
+                          "seen": f["occurrences"]} for f in findings]}
 
 
 RUNS.mkdir(exist_ok=True)

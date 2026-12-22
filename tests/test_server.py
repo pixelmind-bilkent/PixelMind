@@ -135,3 +135,28 @@ def test_console_runs_a_bridge_game_and_says_when_it_cannot(monkeypatch, tmp_pat
         assert not past["running"] and c.get("/api/runs/nothing-here").status_code == 404
     finally:
         bridge.close()
+
+
+def test_a_unity_game_is_shown_live_between_two_steps(monkeypatch):
+    """The console asks the Bridge for frames on its own connection, so the picture moves while the agent thinks."""
+    import sys
+    from pathlib import Path
+
+    sys.path.insert(0, str(Path(__file__).parent))
+    from fake_bridge import FakeBridge
+
+    bridge = FakeBridge()
+    try:
+        monkeypatch.setattr(server.live, "running", True)
+        monkeypatch.setattr(server.live, "stream_port", bridge.port)
+        assert server.live.snapshot()["stream"] is True
+        assert "threshold" in server.live.snapshot()  # the page draws the bar where the test has it
+        frames = server._bridge_frames(bridge.port)
+        first, second = next(frames), next(frames)
+        assert first[:2] == second[:2] == b"\xff\xd8"  # two JPEG pictures
+        frames.close()
+        monkeypatch.setattr(server.live, "running", False)
+        assert list(server._bridge_frames(bridge.port)) == []  # no test, no picture
+        assert TestClient(server.app).get("/api/live/stream").status_code == 404
+    finally:
+        bridge.close()

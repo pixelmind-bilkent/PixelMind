@@ -79,6 +79,20 @@ def test_prefer_buttons_in_order_and_at_most_twice_per_screen():
     assert g.play(title, GameView(), state(sig="home")) is None  # twice did nothing: let the deciders look
     g.play({}, GameView(in_level=True), state(sig="level"))  # a level was played: buttons are fresh again
     assert g.play(title, GameView(), state(sig="home")).action.label == "Bölüm 10"
+    assert g.play(title, GameView(), state(sig="home")).action.label == "Bölüm 10"
+    assert g.play(title, GameView(), state(sig="home")) is None
+    g.restarted()  # the agent opened the game again after a bug: the same holds
+    assert g.play(title, GameView(), state(sig="home")).action.label == "Bölüm 10"
+
+
+def test_look_once_does_not_press_a_button_again_on_another_screen():
+    """The top bar is on the main menu and on the level panel. With look_once the agent presses "Settings"
+    on the menu only, so a crash behind it does not throw the agent out of the level panel again."""
+    bar = {"e0": Action("tap", x=1, y=1, label="Settings"), "e1": Action("tap", x=2, y=2, label="Play")}
+    for once, on_panel in ((False, "Settings"), (True, "Play")):
+        g = make_game(profile(prefer=["^play$"], look_around=6, look_once=once))
+        assert g.play(bar, GameView(), state(sig="menu")).action.label == "Settings"
+        assert g.play(bar, GameView(), state(sig="panel")).action.label == on_panel
 
 
 # ---- guards ----------------------------------------------------------------------------------------------------

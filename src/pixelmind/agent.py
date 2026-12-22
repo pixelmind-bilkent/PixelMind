@@ -28,7 +28,7 @@ from .knowledge import KnowledgeBase, make_knowledge
 from .oracles import Observation, Oracle, make_oracles
 from .perception import Perception
 from .report import RunRecorder
-from .types import Action, Finding
+from .types import Action, Decision, Finding
 
 log = logging.getLogger(__name__)
 RESTART_AFTER = {"crash", "freeze", "soft_lock"}  # recover and keep testing (spec 2.2.2)
@@ -134,20 +134,31 @@ class Agent:
 
                     # ---- oracles -------------------------------------------------------------------------
                     restart = not running
+                    why = "" if running else ", the game is not running"
                     new_findings: list[Finding] = []
+                    observed: list[Finding] = []  # every finding of this step, also one that is already listed
                     for oracle in self.oracles:
                         for f in oracle.observe(obs):
-                            if rec.add(f, since_start):
+                            new = rec.add(f, since_start)
+                            observed.append(rec.findings[f.key])
+                            if new:
                                 log.info("finding: [%s] %s", f.oracle, f.title)
                                 new_findings.append(f)
                             if f.oracle in RESTART_AFTER and not (self.game.in_level(state) and running):
                                 restart = True
+                                # A bug that is already in the list gives no new card, so the restart line
+                                # has to say that it happened again. Otherwise a restart looks unexplained.
+                                kind = f.oracle.replace("_", " ")
+                                seen = rec.findings[f.key].occurrences
+                                why = f" after the {kind}" if new else f", the same {kind} again (seen {seen} times)"
                                 trapped = set(list(recent)[-3:]) if f.oracle == "soft_lock" else {state.signature}
                                 self.graph.bug_screens |= trapped
                     if restart:
                         rec.step(state, None, mode.name, note="restarting app")
-                        self._emit(step, mode.name, frame, state, None, new_findings, rec, "Restarting the app")
+                        self._emit(step, mode.name, frame, state, None, new_findings, rec, f"Restarting the app{why}",
+                                   observed=observed)
                         dev.restart_app()
+                        self.game.restarted()
                         since_start = ["Launch the app"]
                         prev_frame = prev_state = pending = None
                         recent.clear()
@@ -173,6 +184,10 @@ class Agent:
                     cands = candidate_actions(state, mode, self.avoid, view.moves, view.board)
                     cands = self.guards.allow(cands, view, state, frame)
                     decision = self.game.play(cands, view, state)
+                    if decision is None and [a.kind for a in cands.values()] == ["wait"]:
+                        # Tiles are falling or a level is loading. Nothing to choose, so no model is asked.
+                        decision = Decision(cands[next(iter(cands))], 1.0, "heuristic",
+                                            reason="the game is busy and only waiting is allowed")
                     if decision is not None:
                         self.decider.stats.add(decision)
                     else:
@@ -182,7 +197,8 @@ class Agent:
                         rec.add(Finding("vlm", "minor", "Possible visual bug (VLM)", decision.suspected_bug,
                                         step, state.signature, needs_review=True), since_start)
                     rec.step(state, decision, mode.name)
-                    self._emit(step, mode.name, frame, state, decision, new_findings, rec)
+                    self._emit(step, mode.name, frame, state, decision, new_findings, rec, choices=len(cands),
+                               observed=observed)
                     if step % 20 == 0:
                         log.info("step %d/%d · %s mode · %d screens · %d bugs · $%.4f", step, p.budget.max_steps,
                                  mode.name, self.graph.coverage, len(rec.findings), self.decider.stats.total_cost)
@@ -238,13 +254,15 @@ class Agent:
             return ""
         return self.knowledge.notes(" ".join(state.texts), k=2, max_chars=700)
 
-    def _emit(self, step, mode, frame, state, decision, new_findings, rec, note="") -> None:
+    def _emit(self, step, mode, frame, state, decision, new_findings, rec, note="", choices=None, observed=None) -> None:
         if self.on_step is None:
             return
         stats = self.decider.stats
         self.on_step({
             "step": step, "max_steps": self.p.budget.max_steps, "mode": mode, "frame": frame, "state": state,
             "decision": decision, "new_findings": new_findings, "note": note, "run_dir": str(rec.dir),
+            "choices": choices,  # how many actions were allowed: with one, nobody really chose
+            "observed": observed if observed is not None else new_findings,
             "screens": self.graph.coverage, "bugs": len(rec.findings), "cost": stats.total_cost,
             "escalation_rate": stats.escalations / max(stats.steps, 1),
         })
@@ -262,6 +280,8 @@ class Agent:
                 dev.tap(a.x, a.y)
         elif a.kind == "swipe":
             dev.swipe(a.x, a.y, a.x2, a.y2)
+            if self.p.device.swipe_settle_seconds is not None:
+                settle = self.p.device.swipe_settle_seconds
         elif a.kind == "back":
             dev.back()
         elif a.kind == "text":
@@ -269,6 +289,10 @@ class Agent:
         elif a.kind == "restart":
             dev.restart_app()
         elif a.kind == "wait":
+            early = getattr(dev, "wait_for_board", None) if self.p.device.wait_ends_early else None
+            if early is not None:
+                early(max(settle, 1.0) + settle)
+                return
             dev.wait(max(settle, 1.0))
         if settle:
             dev.wait(settle)

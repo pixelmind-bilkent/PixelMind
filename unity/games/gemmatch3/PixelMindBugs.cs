@@ -11,6 +11,14 @@
 //   missing_texture     one kind of tile is drawn as a solid magenta block
 //   free_coins          using a booster gives 500 coins
 //   wrong_moves         a swap does not use a move
+//
+// The next six only show up while a level is played. A tester that cannot make a match does not reach them.
+//   double_move            a swap uses two moves
+//   crash_booster          setting off a booster tile throws a NullReferenceException in the next frame
+//   texture_after_booster  after the first booster goes off, one kind of tile is drawn as a solid magenta block
+//   crash_goal_done        when a goal of the level is reached, a NullReferenceException is thrown in the next frame
+//   freeze_level_won       winning a level blocks the main thread for 12 s
+//   progress_lost          Continue after a won level puts the saved level back by one
 using System;
 using System.Collections.Generic;
 using System.Reflection;
@@ -32,6 +40,7 @@ public class PixelMindBugs : MonoBehaviour
 
     static readonly FieldInfo BoardField = typeof(BoardManager).GetField("_board", BindingFlags.Instance | BindingFlags.NonPublic);
     static readonly FieldInfo PanelButton = typeof(ProgressBarPanel).GetField("button", BindingFlags.Instance | BindingFlags.NonPublic);
+    static readonly FieldInfo UserDataField = typeof(SaveManager).GetField("_userData", BindingFlags.Instance | BindingFlags.NonPublic);
 
     HashSet<string> bugs;
     readonly HashSet<int> hooked = new HashSet<int>();
@@ -40,6 +49,9 @@ public class PixelMindBugs : MonoBehaviour
     float nextScan;
     Sprite magenta;
     string brokenKind;        // the tile kind that lost its texture, chosen once per level
+    bool boosterWentOff;      // a booster tile was set off in this level
+    string crashPending;      // what the next Update throws, outside the game's own call (crash_booster, crash_goal_done)
+    bool levelWon;            // the level was won and Continue was not pressed yet
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
     static void Install()
@@ -62,12 +74,19 @@ public class PixelMindBugs : MonoBehaviour
     void OnSceneLoaded(Scene scene, LoadSceneMode mode)
     {
         brokenKind = null;
+        boosterWentOff = false;
         nextScan = 0;
     }
 
     // Buttons and panels come and go with scenes and pools, so we look again a few times per second.
     void Update()
     {
+        if (crashPending != null)
+        {
+            var what = crashPending;
+            crashPending = null;
+            throw new NullReferenceException("PixelMind injected: " + what);
+        }
         if (Time.unscaledTime < nextScan) return;
         nextScan = Time.unscaledTime + ScanSeconds;
         HookEvents();
@@ -75,6 +94,7 @@ public class PixelMindBugs : MonoBehaviour
         if (bugs.Contains("freeze_fortune")) HookSpin();
         if (bugs.Contains("softlock_level_end")) LockLevelEnd();
         if (bugs.Contains("missing_texture")) BreakTexture();
+        if (bugs.Contains("texture_after_booster") && boosterWentOff) BreakTexture();
     }
 
     void HookEvents()
@@ -93,6 +113,65 @@ public class PixelMindBugs : MonoBehaviour
                 try { bus.Broadcast<int>(GameEvents.OnMoveCountChanged, 1); }
                 finally { addingMoveBack = false; }
             });
+        if (bugs.Contains("double_move"))
+            bus.AddHandler<int>(GameEvents.OnMoveCountChanged, change =>
+            {
+                // The game sends -1 for each swap. We send a second -1 right after it.
+                if (change != -1 || addingMoveBack) return;
+                addingMoveBack = true;
+                try { bus.Broadcast<int>(GameEvents.OnMoveCountChanged, -1); }
+                finally { addingMoveBack = false; }
+            });
+        if (bugs.Contains("crash_goal_done"))
+            bus.AddHandler<int, int>(GameEvents.OnGoalUIUpdate, (id, left) =>
+            {
+                if (left == 0) crashPending = "goal";
+            });
+        if (bugs.Contains("crash_booster") || bugs.Contains("texture_after_booster"))
+        {
+            // Every item action goes over this event. We only look at the ones of a booster tile.
+            bus.AddHandler<Vector2Int, int, int>(GameEvents.AddActionToHandle, (pos, id, extra) =>
+            {
+                if (IsBooster(pos)) BoosterWentOff();
+            });
+            bus.AddHandler<Vector2Int, Vector2Int>(GameEvents.AddMergeActionToHandle, (first, second) => BoosterWentOff());
+        }
+        if (bugs.Contains("freeze_level_won"))
+            bus.AddHandler(GameEvents.OnLevelCompleted, () => Thread.Sleep(FreezeMilliseconds));
+        if (bugs.Contains("progress_lost"))
+        {
+            bus.AddHandler(GameEvents.OnLevelCompleted, () => levelWon = true);
+            bus.AddHandler(GameEvents.OnReturnToMainMenu, LoseProgress);
+        }
+    }
+
+    bool IsBooster(Vector2Int pos)
+    {
+        var manager = FindFirstObjectByType<BoardManager>();
+        var board = manager != null ? BoardField?.GetValue(manager) as Board : null;
+        if (board == null || pos.x < 0 || pos.y < 0 || pos.x >= board.Width || pos.y >= board.Height) return false;
+        var item = board.Cells[pos.x, pos.y]?.BoardItem;
+        return item != null && item.IsBooster;
+    }
+
+    void BoosterWentOff()
+    {
+        boosterWentOff = true;
+        if (bugs.Contains("crash_booster")) crashPending = "booster";
+    }
+
+    // The Level Completed panel has already saved the next level when Continue can be pressed. We take it back.
+    void LoseProgress()
+    {
+        if (!levelWon) return;
+        levelWon = false;
+        var save = SaveManager.Instance;
+        var data = save != null ? UserDataField?.GetValue(save) : null;
+        var level = data?.GetType().GetField("currentLevel");
+        if (level == null) return;
+        level.SetValue(data, Math.Max(1, (int)level.GetValue(data) - 1));
+        UserDataField.SetValue(save, data);
+        save.AdjustCoinAmount(0);   // writes the save file
     }
 
     void HookSettings()
