@@ -22,6 +22,11 @@ class DeviceConfig(BaseModel):
     # keeps levels won and coins between runs, so without this two runs of a benchmark do not start the same.
     fresh_data: dict[str, str] = Field(default_factory=dict)
     settle_seconds: float = 0.6  # wait after each action before the next screenshot
+    # Wait after a swipe, if it should differ. In a match-3 a swipe is a move on the board: a demo sets this
+    # higher so that people can follow each move, and the menus stay fast.
+    swipe_settle_seconds: float | None = None
+    # unity only: a wait step ends as soon as the board takes a move again, instead of after its full time.
+    wait_ends_early: bool = False
 
 
 class BudgetConfig(BaseModel):
@@ -99,6 +104,7 @@ class Profile(BaseModel):
     # On a menu screen, press up to this many buttons that were not pressed there yet before a 'prefer' button.
     # Random exploring can leave a screen without touching half of it (the booster buttons of a level panel).
     look_around: int = 0
+    look_once: bool = False  # look-around presses a button name once per run, not once on every screen
     # Out of moves with a "continue for coins" offer: decline it (never pay) by tapping the dialog's close
     # button, which loses the level and one life like any player who gives up. give_up_tap is the close
     # button's position as a fraction of the screen (x, y). Without it, list the texts in stop_on instead.

@@ -51,7 +51,17 @@ def test_perception_reads_the_game_not_pixels(bridge):
 
 
 def test_agent_plays_and_finds_bugs_through_the_bridge(tmp_path, bridge):
-    res = Agent(profile(tmp_path, bridge.port)).run()
+    notes, again = [], []
+    def watch(ev):
+        notes.append(ev["note"])
+        again.extend(f for f in ev["observed"] if f not in ev["new_findings"])
+    res = Agent(profile(tmp_path, bridge.port), on_step=watch).run()
+    # A bug that shows up again is told to the console too, so its check fails again and its card counts up.
+    assert all(f.occurrences > 1 for f in again)
+    assert any(f.occurrences > 1 for f in res.findings) == bool(again)
+    restarts = [n for n in notes if n.startswith("Restarting the app")]
+    assert "Restarting the app after the crash" in restarts, restarts  # a restart line says what it follows
+    assert all(n != "Restarting the app" for n in restarts), restarts
     titles = {f.title for f in res.findings}
     assert any("purchase_costs_coins" in t for t in titles), titles
     assert any(f.oracle == "crash" and "NullReferenceException" in f.detail for f in res.findings), res.findings
@@ -283,3 +293,21 @@ def test_every_test_case_starts_from_the_clean_save(monkeypatch, tmp_path):
     runner._reset()
     runner._reset()
     assert restores == [{"clean": "used"}, {"clean": "used"}]
+
+
+def test_a_wait_ends_when_the_board_takes_a_move_again(bridge):
+    """Demo pace: a wait for falling tiles must not cost its whole time once the game says the board is ready.
+    With no board on screen it lasts as long as a plain wait."""
+    import time
+
+    dev = UnityBridgeDevice(port=bridge.port)
+    try:
+        start = time.monotonic()
+        dev.wait_for_board(0.5)
+        assert time.monotonic() - start >= 0.5  # the home screen has no board
+        dev.tap(270, 435)  # Play: a level opens
+        start = time.monotonic()
+        dev.wait_for_board(3.0)
+        assert time.monotonic() - start < 1.5
+    finally:
+        dev.close()

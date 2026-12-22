@@ -53,7 +53,14 @@ class Game:
         self._ranked = [re.compile(x, re.IGNORECASE) for x in profile.prefer]  # earlier = more important
         self.pressed: dict[tuple[str, str], int] = {}  # (screen, label) -> presses since the last level
         self.looked: dict[str, set[str]] = {}  # screen -> buttons pressed there once to see what they do
+        self.looked_names: set[str] = set()  # every button name that look-around pressed in this run
         self._give_up = [re.compile(x, re.IGNORECASE) for x in profile.give_up_on]
+
+    def restarted(self) -> None:
+        """The agent opened the game again after a bug. The game is on its first screen, so the buttons that
+        move it forward are fresh. Without this, two presses of "Level 1" that ended in a crash kept the
+        agent out of the level for the rest of the run (seen in 5 of 14 benchmark runs on 22 Dec 2026)."""
+        self.pressed.clear()
 
     def in_level(self, state: ScreenState) -> bool:
         """A level is on screen, or was a moment ago: a notification banner or an animation can hide the
@@ -101,8 +108,10 @@ class Game:
             done = self.looked.setdefault(state.signature, set())
             for a in cands.values() if len(done) < self.p.look_around else []:
                 wanted = any(pattern.search(a.label or "") for pattern in self._ranked)
-                if a.kind == "tap" and a.label and a.label not in done and not wanted:
+                again = self.p.look_once and a.label in self.looked_names
+                if a.kind == "tap" and a.label and a.label not in done and not wanted and not again:
                     done.add(a.label)
+                    self.looked_names.add(a.label)
                     return Decision(a, 1.0, "heuristic", reason="not pressed on this screen yet: look before moving on")
         # Patterns in profile order: on a level popup "Play" beats the popup's "Level 10" title. The same
         # button on the same screen is pressed at most twice until a level is played (a title that only

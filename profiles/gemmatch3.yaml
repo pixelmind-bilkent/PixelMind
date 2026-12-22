@@ -29,18 +29,28 @@ state_counters:
   coins: SaveManager._userData.coinAmount
   hearts: SaveManager._userData.heartAmount
   stars: SaveManager._userData.starAmount
+  level_index: SaveManager._userData.currentLevel
 
 # Rules the game must keep. The clean game is checked with them too.
 invariants:
   # board_changes counts how often the tiles changed. A swap that the game refuses changes nothing and is free.
   # board_still counts the looks since the tiles last changed: a swap sent while tiles still fall is not judged.
   - name: a swap that moves tiles uses one move
-    after_action: "tile at row(?!.*combine)"   # a swap chosen by the board solver, two boosters apart
+    # A swap of the board solver ("Swap ... tile at row") or of the random baseline ("random swap at row").
+    # Two boosters that are combined have a rule of their own.
+    after_action: "(tile|random swap) at row(?!.*combine)"
     expr: "after.moves_left < before.moves_left or after.board_changes == before.board_changes or before.board_still < 1"
   # Fails on the clean game: InputHandler returns before it counts the move when two boosters are merged.
   - name: combining two boosters uses one move
     after_action: "tile at row.*combine"
     expr: "after.moves_left < before.moves_left or after.board_changes == before.board_changes or before.board_still < 1"
+  - name: a swap uses one move, not more
+    after_action: "(tile|random swap) at row"
+    expr: "after.moves_left >= before.moves_left - 1"
+  # The Level Completed panel saves the next level before Continue can be pressed.
+  - name: a won level stays won
+    after_action: "^Continue$"   # the label of the button, as the Bridge reports it
+    expr: "after.level_index >= before.level_index"
   - name: selecting a booster does not change the coins
     after_action: "(TNT|LightBall|HorizontalRocket)Button"
     expr: "after.coins == before.coins"

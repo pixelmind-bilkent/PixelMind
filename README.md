@@ -39,13 +39,13 @@ pixelmind bench-unity profiles/gemmatch3-bugs.yaml   # bug recall: our agent aga
 Each run writes `runs/<profile>-<time>/` with `report.html` (visual), `report.md`, `junit.xml`, `actions.jsonl`,
 `summary.json` and a GIF clip + screenshot per finding.
 
-Result on Gem-Match3 with one injected bug per run (evening of 20 December 2026, 150 steps per run, two runs
-per bug, no model). Our agent caught the bug in **12 of 12** runs and random taps caught it in **8 of 12**. On
-the clean build neither gave a false alarm (2 runs each). Our agent reached level 2 or 3 in 12 of 14 runs;
-random taps never left level 1. Details and the earlier run: [docs/gemmatch3-bugs.md](docs/gemmatch3-bugs.md).
+Result on Gem-Match3 with twelve injected bugs, one bug per run (22 December 2026, 150 steps per run, no
+model). With one run per bug our agent found **12 of 12** bugs and random taps found **4 of 12**. Eight of the
+bugs need a played level. Our agent found all 8 and random taps found 1. On the clean build neither gave
+a false alarm. Details, limits and the earlier runs: [docs/gemmatch3-bugs.md](docs/gemmatch3-bugs.md).
 
-With both models (one run of 80 steps on 20 December 2026) the agent found 6 of 6 injected bugs in 125 s for
-about **US$0.002**, and 4% of the steps went to Qwen-VL.
+With both models (one run of 155 steps on 22 December 2026) the agent found 6 of 6 injected bugs in 197 s for
+about **US$0.002**, and 7 of the 155 steps went to Qwen-VL.
 
 We wrote the bugs ourselves and tuned the agent on the same game, so these are first numbers.
 

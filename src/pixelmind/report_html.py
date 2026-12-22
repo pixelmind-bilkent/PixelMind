@@ -14,9 +14,9 @@ from .types import Finding
 
 KIND = {"crash": "Crash", "freeze": "Freeze", "soft_lock": "Soft lock", "rendering": "Rendering",
         "invariant": "Broken rule", "vlm": "Looks wrong"}
-LAYER = {"fast": "Jev", "slow": "Qwen-VL", "heuristic": "Rules", "random": "Random"}
+LAYER = {"fast": "Jev", "slow": "Qwen-VL", "heuristic": "Our code", "random": "Random"}
 STRATEGY = {"hierarchical": "Jev, Qwen-VL when unsure", "fast_only": "Jev only", "vlm_every_step": "Qwen-VL every step",
-            "heuristic": "rules, no models", "random": "random taps"}
+            "heuristic": "our code, no models", "random": "random taps"}
 FILM_PICTURES = 40
 STEPS_SHOWN = 6  # a longer way to the bug starts closed, its last steps are the ones that matter
 

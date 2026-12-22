@@ -118,6 +118,9 @@ def run_benchmark(profile: Profile, bugs: list[str], strategies: list[str], seed
                 p = profile.model_copy(deep=True)
                 p.name = f"bench-{strategy}-{bug or 'clean'}-s{seed}"
                 p.device.bugs = [bug] if bug else []
+                p.device.swipe_settle_seconds = None  # the slower pace of a demo is not part of the measurement
+                p.look_once = False  # and neither is its shorter look around the menus
+                p.device.wait_ends_early = False
                 p.decision.strategy, p.decision.seed = strategy, seed  # type: ignore[assignment]
                 p.budget.max_steps, p.output_dir = steps, out
                 extra: dict = {"device": device_factory(p)} if device_factory else {}

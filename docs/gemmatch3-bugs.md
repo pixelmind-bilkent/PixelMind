@@ -17,7 +17,8 @@ clean game.
 PIXELMIND_BUGS=crash_settings,wrong_moves ~/Developer/GemMatch3/Builds/GemMatch.app/Contents/MacOS/GemMatch
 ```
 
-PixelMind sets the variable from the profile (`device.bugs`). `profiles/gemmatch3-bugs.yaml` turns all six on.
+PixelMind sets the variable from the profile (`device.bugs`). `profiles/gemmatch3-bugs.yaml` turns the first six
+on for a demo run. The benchmark switches on one bug per run and uses all twelve.
 
 ## The bugs
 
@@ -29,6 +30,15 @@ PixelMind sets the variable from the profile (`device.bugs`). `profiles/gemmatch
 | `missing_texture` | Start a level | Every tile of one kind is a solid magenta square | rendering | minor |
 | `free_coins` | Open a level panel, select a booster | The player gets 500 coins | invariant | major |
 | `wrong_moves` | In a level, make a swap that matches | The move counter stays the same | invariant | major |
+| `double_move` | In a level, make a swap that matches | The move counter goes down by two | invariant | major |
+| `crash_booster` | In a level, set off a booster tile | A `NullReferenceException` with the message "PixelMind injected: booster" is thrown in the next frame | crash | critical |
+| `texture_after_booster` | In a level, set off a booster tile | From then on every tile of one kind is a solid magenta square | rendering | minor |
+| `crash_goal_done` | In a level, reach one goal of the level | A `NullReferenceException` with the message "PixelMind injected: goal" is thrown in the next frame | crash | critical |
+| `freeze_level_won` | Win a level | The main thread sleeps for 12 seconds | freeze | critical |
+| `progress_lost` | Win a level, press Continue | The saved level goes back by one, so the main menu shows the same level again | invariant | major |
+
+We added the last six on 22 December 2026. They only show up while a level is played. With the first six,
+four bugs were one tap away from the main menu, so a tester that presses buttons at random found them too.
 
 ## Invariants that catch the last two
 
@@ -38,6 +48,8 @@ They are in `profiles/gemmatch3.yaml`, so the clean build is checked with the sa
   than before. Two cases are left out. A swap that the game refuses changes no tile and is free. A swap that
   was sent while tiles were still falling is not judged.
 - Selecting a booster does not change the coins.
+- A swap uses one move, not more. After a swap `moves_left` must not be lower by more than one.
+- A won level stays won. After Continue the saved level (`level_index`) must not be lower than before.
 
 ## Bugs that the game already has
 
@@ -132,3 +144,59 @@ What changed, and what it means:
 - Known game exceptions, set aside: `CoinResourceBar.DoOnClick` in 25 of 28 runs, `ProgressBarPanel` in 13,
   `TNTRocketMergeAction` in 4, the booster merge invariant in 3.
 - The limits listed for the first run still hold.
+
+### Twelve bugs (22 December 2026)
+
+On 22 December 2026 we added six bugs that need real play and measured again. Same build settings as before
+(macOS, Unity 6000.0.32f1, one MacBook), 150 steps per run, one bug switched on per run, no model, so no cost.
+The agent ran twice per bug and on the clean build (26 runs). Random taps ran once per bug and on the clean
+build (13 runs), because we had no time for the second round. The first table compares one run per bug for
+both (seed 0).
+
+| One run per bug (seed 0) | Rule-based agent | Random taps |
+|---|---|---|
+| Bugs found, of 12 | 12 | 4 |
+| Bugs found that need a played level, of 8 | 8 | 1 |
+| False alarms on the clean build | 0 | 0 |
+
+| Bug | Rule-based agent, caught and first steps | Random taps, caught and first step |
+|---|---|---|
+| `crash_settings` | 2 of 2, steps 8 and 12 | 1 of 1, step 5 |
+| `freeze_fortune` | 2 of 2, steps 9 and 10 | 0 of 1 |
+| `softlock_level_end` | 2 of 2, steps 99 and 99 | 0 of 1 |
+| `missing_texture` | 2 of 2, steps 29 and 22 | 1 of 1, step 10 |
+| `free_coins` | 2 of 2, steps 15 and 17 | 1 of 1, step 111 |
+| `wrong_moves` | 2 of 2, steps 36 and 63 | 1 of 1, step 38 |
+| `double_move` | 2 of 2, steps 30 and 29 | 0 of 1 |
+| `crash_booster` | 2 of 2, steps 28 and 41 | 0 of 1 |
+| `texture_after_booster` | 2 of 2, steps 32 and 35 | 0 of 1 |
+| `crash_goal_done` | 2 of 2, steps 52 and 58 | 0 of 1 |
+| `freeze_level_won` | 2 of 2, steps 77 and 56 | 0 of 1 |
+| `progress_lost` | 2 of 2, steps 47 and 77 | 0 of 1 |
+
+The eight bugs that need a played level are `softlock_level_end`, `wrong_moves` and the six new ones.
+
+What we changed before this run, and what the numbers do not show:
+
+- In the first full run the agent did not report `progress_lost` (0 of 2). It won the level and pressed
+  Continue, and the main menu showed level 1 again. The rule "a won level stays won" was written for the text
+  "Tap 'Continue'", but the action is named "Continue", so the rule was not checked at all. We fixed the
+  pattern and ran this bug and the clean build again on the same evening (agent twice, random taps once). The
+  row of `progress_lost` in the table is from that second run. The other rows are from the first full run.
+- We fixed a fault of the agent first. After two presses of "Level 1" that ended in a crash of the game, the
+  agent did not press it again, went in circles between the main menu and the shop, and stopped. In a first run
+  of the six new bugs on the same evening this happened in 5 of 14 runs, and the agent caught its bug in 7 of
+  12. After a restart the agent may now press those buttons again (`Game.restarted`). All numbers above are
+  from after the fix.
+- In the runs of 19 and 20 December the swap rules did not judge the swaps of the random baseline, so random
+  taps could not catch `wrong_moves` there. Now they do. On random swaps the rule "a swap that moves tiles uses
+  one move" also fired in 8 of the 12 runs where `wrong_moves` was off. We did not find out why. So the catch
+  of `wrong_moves` by random taps may be the same false alarm.
+- Random taps made no swap at all in two runs and 8 to 76 swaps in the others.
+- One run of the agent reported a crash of the game that we had not seen before
+  (`FortuneWheelEvent.HandleExtraSpinReward`, line 166). We have not looked into it.
+- The demo profile sets `look_once`, so the agent presses each button name once per run and starts the first
+  level sooner (step 21 instead of step 57 in two runs of 22 December). The benchmark switches it off, so the
+  numbers above are from the agent without it.
+- We wrote the bugs and we chose the new six because they need play. One run per bug for random taps and two
+  for the agent is a small sample.

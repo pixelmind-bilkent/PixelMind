@@ -336,3 +336,82 @@ def test_crash_detail_has_no_path_of_the_build_computer():
     [f] = CrashOracle().observe(make_obs(make_state(), logs=[line]))
     assert "someone" not in f.detail and "(at Assets/_Scripts/UI/CoinBar.cs:46)" in f.detail
     assert f.title.endswith("in Game.UI.CoinBar.DoOnClick (CoinBar.cs:46)")
+
+
+def test_a_swipe_can_wait_longer_than_a_tap():
+    """A demo slows the moves on the board down and keeps the menus fast."""
+    from types import SimpleNamespace
+
+    from pixelmind.agent import Agent
+    from pixelmind.config import DeviceConfig
+    from pixelmind.types import Action
+
+    waits = []
+    device = SimpleNamespace(tap=lambda x, y: None, swipe=lambda *a: None, wait=waits.append,
+                             is_app_running=lambda: True, in_app=lambda: True)
+    agent = SimpleNamespace(device=device, p=SimpleNamespace(
+        device=DeviceConfig(type="unity", settle_seconds=0.4, swipe_settle_seconds=1.2)))
+    Agent._execute(agent, Action("tap", x=1, y=1))
+    Agent._execute(agent, Action("swipe", x=1, y=1, x2=2, y2=1))
+    assert waits == [0.4, 1.2]
+    agent.p.device.swipe_settle_seconds = None
+    Agent._execute(agent, Action("swipe", x=1, y=1, x2=2, y2=1))
+    assert waits[-1] == 0.4
+
+
+def test_the_console_says_what_was_checked_and_why_a_finding_is_a_bug():
+    from types import SimpleNamespace
+
+    from pixelmind import explain
+    from pixelmind.config import Invariant
+    from pixelmind.types import Action, Finding
+
+    rules = [Invariant(name="a swap that moves tiles uses one move", after_action="tile at row", expr="True"),
+             Invariant(name="selecting a booster does not change the coins", after_action="TNTButton", expr="True")]
+    oracles = ["crash", "freeze", "soft_lock", "rendering", "invariant"]
+    swap = Action("swipe", label="Blue Item tile at row 7, col 2")
+    broken = Finding("invariant", "major", "Invariant violated: a swap that moves tiles uses one move", "", 5, "s",
+                     repro_steps=["Launch the app", "Swap Blue Item tile at row 7, col 2 up"])
+    after_swap = explain.checks(oracles, [broken], rules, swap)
+    assert [c["label"] for c in after_swap] == ["No crash", "No freeze", "Not stuck", "Textures drawn",
+                                                "A swap that moves tiles uses one move"]
+    assert [c["ok"] for c in after_swap] == [True, True, True, True, False]
+    in_a_menu = explain.checks(oracles, [], rules, Action("tap", label="Settings Button"))
+    assert len(in_a_menu) == 4 and all(c["ok"] for c in in_a_menu)  # no rule is about this tap
+
+    freeze = Finding("freeze", "critical", "Interface freeze", "The game's main thread stood still for 12s after "
+                     "Tap 'Spin' at (269, 873)", 3, "s", repro_steps=["Launch the app", "Tap 'Spin' at (269, 873)"])
+    assert explain.reason(freeze) == ("The game stopped for 12 seconds right after Tap 'Spin'. "
+                                      "A player sees a frozen screen.")
+    assert explain.reason(broken).endswith("The rule says that a swap that moves tiles uses one move.")
+    stuck = Finding("soft_lock", "major", "Soft lock", "No way out of this screen after 25 actions", 66, "s",
+                    repro_steps=["Swap Blue Item tile at row 4, col 6 right", "Wait", "Tap 'dismiss overlay' at (270, 288)",
+                                 "Wait", "Tap 'dismiss overlay' at (270, 288)", "Press Back"])
+    assert explain.reason(stuck).startswith("The agent tapped the screen 2 times and pressed the Back key 1 time and")
+    assert explain.headline(stuck) == "No way out of this screen"
+    assert explain.headline(freeze) == "The game freezes after Tap 'Spin'"
+    crash = {"oracle": "crash", "title": "Unhandled exception: NullReferenceException in CoinResourceBar.DoOnClick",
+             "detail": "NullReferenceException: Object reference not set", "repro_steps": ["Tap 'Coin Resource Bar' at (93, 45)"]}
+    assert explain.headline(crash) == "The game crashes after Tap 'Coin Resource Bar'"
+    assert "used an object that does not exist (NullReferenceException)" in explain.reason(crash)
+
+    profile = SimpleNamespace(ground_truth={"freeze_fortune": ["freeze"], "crash_settings": ["crash: injected"]},
+                              known_findings=["crash: CoinResourceBar.DoOnClick"],
+                              device=SimpleNamespace(bugs=["freeze_fortune"]))
+    own = {"oracle": "crash", "title": "Unhandled exception: NullReferenceException in CoinResourceBar.DoOnClick",
+           "detail": "NullReferenceException: Object reference not set", "repro_steps": ["Tap 'Coin Resource Bar'"]}
+    assert explain.origin(freeze, profile)["kind"] == "added"
+    assert explain.origin(own, profile)["kind"] == "game"
+    assert explain.origin(broken, profile) is None and explain.origin(freeze, None) is None
+
+
+def test_a_step_says_in_plain_words_what_it_is_for():
+    from pixelmind import explain
+
+    assert explain.intent("heuristic", "best swap for the level goals and moves left").startswith("Playing the level")
+    assert explain.intent("heuristic", "heading back to play (2 steps)").startswith("Going back to a level")
+    assert explain.intent("heuristic", "something new") == "something new"  # an unknown reason is shown as it is
+    assert "Only one action" in explain.intent("fast", "jev p=1.00", choices=1)
+    assert "from the 7 actions" in explain.intent("fast", "jev p=0.46", choices=7)
+    asked = explain.intent("slow", "escalated (fast p=0.25 -> Tap 'Main Menu' at (269, 874)): Tapping Level 2.")
+    assert asked == 'Jev was not sure, so Qwen-VL looked at the picture and said "Tapping Level 2".'

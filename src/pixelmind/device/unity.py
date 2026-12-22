@@ -114,6 +114,20 @@ class UnityBridgeDevice(Device):
         frame = reply.get("frame") if reply else None
         return int(frame) if isinstance(frame, (int, float)) else None
 
+    def wait_for_board(self, seconds: float, every: float = 0.15) -> None:
+        """Wait until the board takes a move again, at most `seconds`. The game says when its tiles stopped
+        falling, so a short cascade does not cost a whole wait. With no board on screen, a popup over it or a
+        freeze this waits the whole time, as a plain wait does."""
+        end = time.monotonic() + seconds
+        while (left := end - time.monotonic()) > 0:
+            time.sleep(min(every, left))
+            try:
+                reply = self.call("board")
+            except BridgeError:
+                continue
+            if reply.get("ok") and (reply.get("board") or {}).get("accepts_input"):
+                return
+
     # ---- what is on screen ----------------------------------------------------------------------------------
 
     def observe(self) -> dict:

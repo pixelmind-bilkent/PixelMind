@@ -1,7 +1,7 @@
 # Demo script
 
 A plan for the live part of the demo (issues 23, 24 and 25). The times below come from runs on one MacBook on
-20 December 2026. The course page sets the total length: check it and cut from the end of the list if needed.
+20 and 22 December 2026. The course page sets the total length: check it and cut from the end of the list if needed.
 After the evening of 22 December, merge only fixes for problems that block the demo (issue 24).
 
 ## Before (issue 25, on both computers)
@@ -17,18 +17,21 @@ After the evening of 22 December, merge only fixes for problems that block the d
 
 ## 1. The agent finds bugs on its own (about 5 min)
 
-- Console, **Test bench**. Game: *Gem-Match3 with injected bugs*. Who decides: *Rules*. **Start test**.
+- Console, **Test bench**. Game: *Gem-Match3 with injected bugs*. Who decides: *Our code only*. **Start test**.
 - What to show while it runs:
   - the phone view with the box of the element the agent is about to tap;
-  - the step card: what was decided, by which layer, and why;
-  - the bug list, and the flag on the film strip at the step where a bug was caught;
+  - the step card: what was decided, by which layer, and why, and the checks that ran at this step;
+  - the bug list, the **Seen again** list above it, and the flag on the film strip where a bug was caught;
   - the three layouts (top right). **Film**: the run frame by frame, click a frame or a flag to look back.
     **Report**: the bugs and a table of every step. **Map**: the screens the agent found and where the bugs are.
 - At the end the page says how many bugs were found. **New test** goes back to the start page.
-- What to expect (run of 20 December, 200 steps, 233 s): all 6 injected bugs, at steps 1, 7, 14, 23, 67 and 83.
-  There was also one exception the game has without our bugs (`CoinResourceBar`). The agent reached level 4.
-- Say that the six bugs are ours, written to test PixelMind (docs/gemmatch3-bugs.md). The game also has bugs of
-  its own, and the agent finds some of them too.
+- What to expect (run of 22 December, 120 steps, 145 s): all 6 injected bugs of the demo profile, at steps 3,
+  10, 14, 21, 30 and 84. The first swap came at step 21, after 32 s. The soft lock comes last, because it needs
+  a finished level. There were also two bugs that the game has without ours (`CoinResourceBar` and "combining
+  two boosters uses one move").
+- Say that the bugs are ours, written to test PixelMind (docs/gemmatch3-bugs.md). The demo profile switches on
+  six of the twelve, because some of them hide each other. The game also has bugs of its own, and the agent
+  finds some of them too.
 
 ## 2. The report (about 1 min)
 
@@ -52,21 +55,24 @@ pixelmind testgen run cases.json --profile profiles/gemmatch3.yaml
 
 ## 4. Numbers (about 1 min, a slide)
 
-Benchmark of 20 December: 28 runs of 150 steps, one bug per run, no model.
+Benchmark of 22 December: twelve bugs, one bug per run, 150 steps, no model. One run per bug for both.
 
 | | Our agent | Random taps |
 |---|---|---|
-| Bug runs that caught their bug | 12 of 12 | 8 of 12 |
-| False alarms on the clean build | 0 in 2 | 0 in 2 |
-| Highest level reached | level 3 | level 1 |
+| Bugs found, of 12 | 12 | 4 |
+| Bugs found that need a played level, of 8 | 8 | 1 |
+| False alarms on the clean build | 0 | 0 |
 
-Say how small this is: two runs per bug, one game, bugs we wrote, and the agent tuned on the same game.
+Say how small this is: one run per bug, one game, bugs we wrote, and the agent tuned on the same game. In the
+first run of that evening the agent missed one bug because a rule of ours had a wrong pattern. We fixed the
+rule and measured that bug again (docs/gemmatch3-bugs.md).
 
 ## 5. With the models (optional, about 3 min)
 
-- Who decides: *Jev, Qwen-VL when unsure*. **Start test**. One run of 80 steps on 20 December found 6 of 6 bugs in 125 s for about
-  US$0.002, with 4% of the steps sent to Qwen-VL.
-- If the network fails, go back to *Rules*: everything above works without it.
+- Who decides: *Jev, Qwen-VL when unsure*. **Start test**. One run of 155 steps on 22 December found 6 of 6 bugs in the
+  first 51 steps (67 s) for about US$0.002. Qwen-VL decided 7 of the 155 steps and Jev 8. Our own code decided
+  the rest.
+- If the network fails, go back to *Our code only*: everything above works without it.
 
 ## If something goes wrong
 
@@ -74,5 +80,5 @@ Say how small this is: two runs per bug, one game, bugs we wrote, and the agent 
 |---|---|
 | The game crashes during a run | Nothing: the agent restarts it and goes on. Say so: crashes are findings. |
 | The console says it lost the game | Stop, start a new test. The report so far is saved. |
-| No network | Rule-based decisions need none. Skip part 5. |
+| No network | *Our code only* needs none. Skip part 5. |
 | The live run is slow or stuck | Open the run from step 6 of "Before" under **Past tests**, or play the backup video. |
