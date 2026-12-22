@@ -12,6 +12,7 @@ import os
 import threading
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import cv2
 from fastapi import FastAPI, HTTPException
@@ -20,6 +21,8 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from .config import Profile
+from .report_html import short_title
+from .screen_names import screen_name
 
 WEB = Path(__file__).parent / "web"
 PROFILES = Path("profiles")
@@ -102,6 +105,10 @@ class Live:
         self.layers: dict[str, int] = {}  # decisions per layer so far
         self.counters: dict[str, float] = {}
         self.counter_moved: dict[str, int] = {}  # counter -> last step where its value changed
+        self.screens: dict[str, dict] = {}  # the map: every screen seen in this run, in the order it was found
+        self.edges: dict[tuple[str, str], int] = {}  # (from, to) -> how often the agent went that way
+        self.names: set[str] = set()  # object names seen on them, to name the next one
+        self.at: str | None = None  # the screen of the last step, None after a restart
 
     def update(self, ev: dict) -> None:
         frame, state, d = ev["frame"], ev["state"], ev["decision"]
@@ -139,18 +146,38 @@ class Live:
             self.frame_jpeg, self.frame_id, self.event, self.run_dir = buf.tobytes(), self.frame_id + 1, info, ev["run_dir"]
             line = {"step": ev["step"], "text": info["action"]["text"] if d else ev["note"],
                     "layer": d.layer if d else "system", "p": d.confidence if d and d.layer == "fast" else None,
-                    "new_screen": state.is_new}
+                    "new_screen": state.is_new, "why": d.reason if d else ""}
             self.log = (self.log + [line])[-300:]
+            sig = state.signature
+            name = "" if sig in self.screens else screen_name(state, self.names)
+            self.visit(sig, name, ev["step"], len(ev["new_findings"]), restarted=d is None)
             for f in ev["new_findings"]:
-                self.findings.append({"title": f.title, "severity": f.severity, "oracle": f.oracle,
+                self.findings.append({"title": f.title, "short": short_title(f.title), "severity": f.severity, "oracle": f.oracle,
                                       "detail": f.detail, "step": f.step, "repro": f.repro_steps,
                                       "clip": f.video, "needs_review": f.needs_review})
+
+    def visit(self, sig: str, name: str, step: int, bugs: int, restarted: bool) -> None:
+        if sig not in self.screens:
+            name = name or f"Screen {len(self.screens) + 1}"
+            same = sum(s["name"].split(" #")[0] == name for s in self.screens.values())
+            self.screens[sig] = {"id": sig, "name": f"{name} #{same + 1}" if same else name, "visits": 0, "bugs": 0}
+        self.screens[sig]["visits"] += 1
+        self.screens[sig]["bugs"] += bugs
+        self.screens[sig]["step"] = step  # its picture on the map is the frame of the last visit
+        if self.at is not None and self.at != sig:
+            self.edges[self.at, sig] = self.edges.get((self.at, sig), 0) + 1
+        self.at = None if restarted else sig  # a restart is not a way from one screen to another
+
+    def map(self) -> dict:
+        return {"screens": [dict(s) for s in self.screens.values()], "at": self.at,
+                "edges": [[a, b, n] for (a, b), n in self.edges.items()]}
 
     def snapshot(self) -> dict:
         with self.lock:
             return {"running": self.running, "profile": self.profile, "profile_file": self.profile_file,
                     "strategy": self.strategy,
                     "frame_id": self.frame_id, "event": self.event, "log": self.log[-60:],
+                    "map": self.map(),
                     "findings": self.findings, "run": _run_id(self.run_dir), "error": self.error,
                     "elapsed": time.time() - self.started}
 
@@ -170,7 +197,8 @@ class StartRequest(BaseModel):
 
 @app.get("/")
 def index():
-    return FileResponse(WEB / "index.html")
+    # always ask again: after a `git pull` the browser showed the old page from its cache
+    return FileResponse(WEB / "index.html", headers={"Cache-Control": "no-cache"})
 
 
 @app.get("/api/options")
@@ -308,14 +336,33 @@ def runs():
 
 
 @app.get("/api/runs/{run_id}")
-def run_detail(run_id: str):
+def past_run(run_id: str):
+    """A finished test in the shape of /api/live, so the page shows it exactly as it showed the live one."""
     d = RUNS / Path(run_id).name
     if not (d / "summary.json").exists():
-        raise HTTPException(404)
+        raise HTTPException(404, "This test is not in the runs folder any more.")
+    summary = json.loads((d / "summary.json").read_text())
     findings = json.loads((d / "findings.json").read_text())
-    return {"summary": json.loads((d / "summary.json").read_text()),
-            "findings": [{"title": f["title"], "severity": f["severity"], "oracle": f["oracle"],
-                          "detail": f["detail"], "step": f["step"], "repro": f["repro_steps"],
+    rows = [json.loads(line) for line in (d / "actions.jsonl").read_text().splitlines() if line]
+    seen, log = Live(), []
+    for r in rows:
+        # Runs from before 22 Dec 2026 have no screen names in the file: a text on the screen has to do.
+        name = r.get("name") or screen_name(SimpleNamespace(texts=r["texts"]), set())
+        seen.visit(r["screen"], name, r["step"], sum(f["step"] == r["step"] for f in findings), "layer" not in r)
+        layer = r.get("layer", "system")
+        if layer != "system":
+            seen.layers[layer] = seen.layers.get(layer, 0) + 1
+        log.append({"step": r["step"], "text": r.get("action") or r["note"], "layer": layer,
+                    "p": r["confidence"] if layer == "fast" else None, "new_screen": r["new_screen"],
+                    "why": r.get("reason", "")})
+    event = {"step": rows[-1]["step"] if rows else 0, "max_steps": summary["steps"], "screens": summary["screens"],
+             "cost": summary["cost_usd"]["total"], "escalation_rate": summary["escalation_rate"],
+             "elements": [], "action": None, "note": "", "bridge": None, "layers": seen.layers}
+    return {"running": False, "profile": summary["profile"], "profile_file": None, "strategy": summary["strategy"],
+            "frame_id": 1, "event": event, "log": log, "map": seen.map(), "run": d.name, "error": None,
+            "elapsed": summary["duration_s"], "when": (d / "summary.json").stat().st_mtime,
+            "findings": [{"title": f["title"], "short": short_title(f["title"]), "severity": f["severity"],
+                          "oracle": f["oracle"], "detail": f["detail"], "step": f["step"], "repro": f["repro_steps"],
                           "clip": f["video"], "needs_review": f["needs_review"]} for f in findings]}
 
 

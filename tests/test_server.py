@@ -55,8 +55,42 @@ def test_live_view_shows_what_the_bridge_reports():
         assert ev["counters"][0] == {"name": "coins", "value": 70, "moved": True}  # changed this step: listed first
         assert not counters["gems"]["moved"] and not counters["moves_left"]["moved"]
         assert ev["layers"] == {"heuristic": 1}
+        assert live.snapshot()["log"][1]["why"] == swap.reason
+        # The map: both screens by the name of the panel on top. Step 0 had no decision (a restart), and a restart
+        # is not a way from one screen to the other.
+        seen = live.snapshot()["map"]
+        assert [(s["name"], s["visits"], s["step"]) for s in seen["screens"]] == [("Home", 1, 0), ("Level", 1, 1)]
+        assert seen["edges"] == [] and seen["at"] == level.signature
+        live.update({"step": 2, "max_steps": 10, "mode": "exploratory", "frame": frame, "state": home,
+                     "decision": swap, "new_findings": [], "note": "", "run_dir": None,
+                     "screens": 2, "bugs": 0, "cost": 0.0, "escalation_rate": 0.0})
+        assert live.snapshot()["map"]["edges"] == [[level.signature, home.signature, 1]]
     finally:
         bridge.close()
+
+
+def test_a_screen_is_named_after_the_panel_that_is_new_on_it():
+    """Object names as Gem-Match3 has them: every canvas has a child "Elements", the level dialog opens inside
+    the main menu's canvas."""
+    from types import SimpleNamespace as N
+
+    from pixelmind.screen_names import screen_name
+
+    def screen(open_now, *paths, texts=(), board=None):
+        return N(texts=list(texts), bridge={"ui": {"screens": open_now, "elements": [{"path": p} for p in paths]},
+                                            "board": {"board": board}})
+
+    menu = "Canvas Group/Main Menu Canvas/Elements/Upper Bar/Settings Button"
+    known: set[str] = set()
+    names = [screen_name(s, known) for s in (
+        screen(["Main Menu Canvas/Elements"], menu),
+        screen(["SettingsCanvas/Settings Background"], "Canvas Group/SettingsCanvas/Settings Background/Music"),
+        screen(["Main Menu Canvas/Elements"], menu, "Canvas Group/Main Menu Canvas/Elements/Level Panel/Banner/Exit"),
+        screen(["In Game UI/Elements"], "In Game Canvas Group/In Game UI/Elements/Goals/Goal(Clone)/Text"),
+        screen(["In Game UI/Elements"], "In Game Canvas Group/In Game UI/Elements/Goals/Text", board={"rows": 9}),
+        screen(["In Game UI/Elements"], texts=["40", "Well Done!"]),
+        N(texts=["12"]))]  # no Bridge, no words: the map numbers it
+    assert names == ["Main Menu", "Settings", "Level Panel", "In Game", "Board", "Well Done!", ""]
 
 
 def test_console_runs_a_bridge_game_and_says_when_it_cannot(monkeypatch, tmp_path):
@@ -94,5 +128,10 @@ def test_console_runs_a_bridge_game_and_says_when_it_cannot(monkeypatch, tmp_pat
         assert live["frame_id"] > 0
         assert c.get("/api/live/frame.jpg").headers["content-type"] == "image/jpeg"
         assert any(run["id"] == live["run"] for run in c.get("/api/runs").json())
+        # The finished test opens again from its folder and shows what the live page showed.
+        past = c.get(f"/api/runs/{live['run']}").json()
+        assert past["map"] == live["map"] and past["findings"] == live["findings"] and past["log"][-60:] == live["log"]
+        assert past["event"]["layers"] == live["event"]["layers"] and past["event"]["step"] == live["event"]["step"]
+        assert not past["running"] and c.get("/api/runs/nothing-here").status_code == 404
     finally:
         bridge.close()

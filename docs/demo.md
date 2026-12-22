@@ -17,12 +17,14 @@ After the evening of 22 December, merge only fixes for problems that block the d
 
 ## 1. The agent finds bugs on its own (about 5 min)
 
-- Console, **Test bench**. Game: *Gem-Match3 with injected bugs*. Decisions: *Rule-based, no models*. Start.
+- Console, **Test bench**. Game: *Gem-Match3 with injected bugs*. Who decides: *Rules*. **Start test**.
 - What to show while it runs:
   - the phone view with the box of the element the agent is about to tap;
   - the step card: what was decided, by which layer, and why;
-  - the **Bugs** tab badge when a bug comes in.
-- At the end the panel switches to **Bugs** on its own.
+  - the bug list, and the flag on the film strip at the step where a bug was caught;
+  - the three layouts (top right). **Film**: the run frame by frame, click a frame or a flag to look back.
+    **Report**: the bugs and a table of every step. **Map**: the screens the agent found and where the bugs are.
+- At the end the page says how many bugs were found. **New test** goes back to the start page.
 - What to expect (run of 20 December, 200 steps, 233 s): all 6 injected bugs, at steps 1, 7, 14, 23, 67 and 83.
   There was also one exception the game has without our bugs (`CoinResourceBar`). The agent reached level 4.
 - Say that the six bugs are ours, written to test PixelMind (docs/gemmatch3-bugs.md). The game also has bugs of
@@ -62,9 +64,9 @@ Say how small this is: two runs per bug, one game, bugs we wrote, and the agent 
 
 ## 5. With the models (optional, about 3 min)
 
-- Decisions: *Jev + Qwen-VL*. Start. One run of 80 steps on 20 December found 6 of 6 bugs in 125 s for about
+- Who decides: *Jev, Qwen-VL when unsure*. **Start test**. One run of 80 steps on 20 December found 6 of 6 bugs in 125 s for about
   US$0.002, with 4% of the steps sent to Qwen-VL.
-- If the network fails, go back to *Rule-based*: everything above works without it.
+- If the network fails, go back to *Rules*: everything above works without it.
 
 ## If something goes wrong
 
